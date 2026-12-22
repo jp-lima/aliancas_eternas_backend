@@ -1,0 +1,19 @@
+// Prisma 7: a URL do banco fica em prisma.config.js (lida de SUPABASE_CONNECTION_STRING).
+generator client {
+  provider               = "prisma-client"
+  output                 = "../src/generated/prisma"
+  moduleFormat           = "esm"
+  generatedFileExtension = "ts"
+  importFileExtension    = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Modelo de exemplo apenas para validar a configuracao.
+// Substitua pelos modelos do dominio.
+model HealthCheck {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now())
+}
