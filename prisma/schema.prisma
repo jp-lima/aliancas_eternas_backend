@@ -11,9 +11,159 @@ datasource db {
   provider = "postgresql"
 }
 
-// Modelo de exemplo apenas para validar a configuracao.
-// Substitua pelos modelos do dominio.
-model HealthCheck {
+enum Role {
+  USER
+  ADMIN
+}
+
+enum Occasion {
+  CASAMENTO
+  NAMORO
+  NOIVADO
+  FORMATURA
+  BODAS
+}
+
+// Materiais disponiveis no catalogo e no materialChoice do OrderItem.
+enum Material {
+  PRATA_950
+  PRATA_925
+  PRATA
+  MOEDA_ANTIGA_BANHO_OURO_18K
+  ACO_INOXIDAVEL
+}
+
+enum OrderStatus {
+  PEDIDO
+  N_PAGO
+  PAGO
+  ENVIADO
+  ENTREGUE
+  CANCELADO
+}
+
+model User {
+  id             String    @id @default(uuid())
+  email          String    @unique
+  passwordHashed String    @map("password_hashed")
+  name           String
+  gender         String?
+  birthday       DateTime? @db.Date
+  phone          String?
+  cpf            String?
+  role           Role      @default(USER)
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  orders Order[]
+  cart   Cart?
+
+  @@map("users")
+}
+
+model Product {
+  id                 String     @id @default(uuid())
+  name               String     @map("nome")
+  slug               String     @unique
+  description        String
+  price              Decimal    @map("preco") @db.Decimal(10, 2)
+  material           Material
+  occasion           Occasion[]
+  size               Decimal    @db.Decimal(5, 2)
+  stock              Int        @default(0)
+  weight             Decimal    @db.Decimal(10, 2)
+  engravingAvailable Boolean    @default(false) @map("engraving_available")
+  active             Boolean    @default(true)
+  createdAt          DateTime   @default(now()) @map("created_at")
+  updatedAt          DateTime   @updatedAt @map("updated_at")
+
+  media      ProductMedia[]
+  orderItems OrderItem[]
+  cartItems  CartItem[]
+
+  @@index([material])
+  @@index([active])
+  @@map("products")
+}
+
+model Order {
+  id            String      @id @default(uuid())
+  userId        String      @map("user_id")
+  totalPrice    Decimal     @map("total_price") @db.Decimal(10, 2)
+  status        OrderStatus @default(PEDIDO)
+  paymentMethod String      @map("payment_method")
+  paidAt        DateTime?   @map("paid_at")
+  address       String
+  city          String
+  state         String
+  zipCode       String      @map("zip_code")
+  complement    String?
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+
+  user  User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  items OrderItem[]
+
+  @@index([userId])
+  @@index([status])
+  @@map("orders")
+}
+
+model OrderItem {
+  id              String    @id @default(uuid())
+  orderId         String    @map("order_id")
+  productId       String    @map("product_id")
+  productName     String    @map("product_name")
+  unitPrice       Decimal   @map("unit_price") @db.Decimal(10, 2)
+  quantity        Int
+  materialChoice  Material? @map("material_choice")
+  engraving       Boolean   @default(false)
+  engravingMale   String?   @map("engraving_male")
+  engravingFemale String?   @map("engraving_female")
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@index([productId])
+  @@map("order_items")
+}
+
+model ProductMedia {
   id        String   @id @default(uuid())
-  createdAt DateTime @default(now())
+  productId String   @map("product_id")
+  position  Int
+  imageUrl  String   @map("image_url")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+  @@map("product_media")
+}
+
+model Cart {
+  id        String   @id @default(uuid())
+  userId    String   @unique @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user  User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items CartItem[]
+
+  @@map("carts")
+}
+
+model CartItem {
+  id        String @id @default(uuid())
+  cartId    String @map("cart_id")
+  productId String @map("product_id")
+  quantity  Int
+
+  cart    Cart    @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([cartId, productId])
+  @@index([productId])
+  @@map("cart_items")
 }
