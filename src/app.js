@@ -1,9 +1,19 @@
+import cookieParser from 'cookie-parser';
+import cors from 'cors';
 import express from 'express';
 import { ZodError } from 'zod';
+import { env } from './config/env.js';
 import { prisma } from './lib/prisma.js';
+import { authRouter } from './modules/auth/auth.routes.js';
 
 export const app = express();
 
+if (env.NODE_ENV === 'production') {
+  app.set('trust proxy', 1);
+}
+
+app.use(cors({ origin: env.FRONTEND_URL, credentials: true }));
+app.use(cookieParser());
 app.use(express.json());
 
 app.get('/health', (req, res) => {
@@ -15,6 +25,8 @@ app.get('/health/db', async (req, res) => {
   res.json({ status: 'ok', database: 'connected' });
 });
 
+app.use('/auth', authRouter);
+
 app.use((req, res) => {
   res.status(404).json({ error: 'Not found' });
 });
@@ -24,6 +36,13 @@ app.use((err, req, res, next) => {
     return res.status(400).json({ error: 'Validation error', issues: err.issues });
   }
 
-  console.error(err);
-  res.status(err.status ?? 500).json({ error: err.message ?? 'Internal server error' });
+  const status = err.status ?? 500;
+
+  if (status >= 500) {
+    console.error(err);
+  }
+
+  res.status(status).json({
+    error: status >= 500 ? 'Internal server error' : (err.message ?? 'Request failed'),
+  });
 });

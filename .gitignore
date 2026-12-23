@@ -2,4 +2,6 @@
 .env/*
 node_modules/
 src/generated/
+tests/generated/
+tests/integration/.tmp/
 *.log
