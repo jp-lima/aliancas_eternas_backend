@@ -1,9 +1,13 @@
-import { env } from '../../config/env.js';
-import { HttpError } from '../../lib/http-error.js';
-import { hashPassword, verifyPassword } from '../../lib/password.js';
-import { prisma } from '../../lib/prisma.js';
-import { generateRefreshToken, hashRefreshToken, signAccessToken } from '../../lib/tokens.js';
-import { publicUserSelect, toPublicUser } from '../../utils/public-user.js';
+import { env } from "../../config/env.js";
+import { HttpError } from "../../lib/http-error.js";
+import { hashPassword, verifyPassword } from "../../lib/password.js";
+import { prisma } from "../../lib/prisma.js";
+import {
+  generateRefreshToken,
+  hashRefreshToken,
+  signAccessToken,
+} from "../../lib/tokens.js";
+import { publicUserSelect, toPublicUser } from "../../utils/public-user.js";
 
 const REFRESH_TTL_MS = env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000;
 
@@ -44,7 +48,9 @@ export async function register(input) {
         email: input.email,
         passwordHashed,
         gender: input.gender ?? null,
-        birthday: input.birthday ? new Date(`${input.birthday}T00:00:00.000Z`) : null,
+        birthday: input.birthday
+          ? new Date(`${input.birthday}T00:00:00.000Z`)
+          : null,
         phone: input.phone ?? null,
         cpf: input.cpf ?? null,
       },
@@ -55,8 +61,8 @@ export async function register(input) {
 
     return { user: toPublicUser(user), ...session };
   } catch (err) {
-    if (err?.code === 'P2002') {
-      throw new HttpError(409, 'Email already in use');
+    if (err?.code === "P2002") {
+      throw new HttpError(409, "Email já está em uso");
     }
     throw err;
   }
@@ -66,13 +72,13 @@ export async function login(email, password) {
   const user = await prisma.user.findUnique({ where: { email } });
 
   if (!user) {
-    throw new HttpError(401, 'Invalid email or password');
+    throw new HttpError(401, "Email ou senha inválidos");
   }
 
   const valid = await verifyPassword(user.passwordHashed, password);
 
   if (!valid) {
-    throw new HttpError(401, 'Invalid email or password');
+    throw new HttpError(401, "Email ou senha inválidos");
   }
 
   const session = await issueSession(user);
@@ -87,16 +93,16 @@ export async function rotateRefreshToken(rawToken) {
   });
 
   if (!existing) {
-    throw new HttpError(401, 'Invalid refresh token');
+    throw new HttpError(401, "Token de atualização inválido");
   }
 
   if (existing.revokedAt) {
     await revokeAllUserTokens(existing.userId);
-    throw new HttpError(401, 'Invalid refresh token');
+    throw new HttpError(401, "Token de atualização inválido");
   }
 
   if (existing.expiresAt.getTime() <= Date.now()) {
-    throw new HttpError(401, 'Invalid refresh token');
+    throw new HttpError(401, "Token de atualização inválido");
   }
 
   const newRawToken = generateRefreshToken();
@@ -123,7 +129,7 @@ export async function rotateRefreshToken(rawToken) {
 
   if (!rotated) {
     await revokeAllUserTokens(existing.userId);
-    throw new HttpError(401, 'Invalid refresh token');
+    throw new HttpError(401, "Token de atualização inválido");
   }
 
   const accessToken = await signAccessToken(existing.user);
@@ -151,7 +157,7 @@ export async function getUserById(id) {
   });
 
   if (!user) {
-    throw new HttpError(401, 'Unauthorized');
+    throw new HttpError(401, "Não autorizado");
   }
 
   return toPublicUser(user);

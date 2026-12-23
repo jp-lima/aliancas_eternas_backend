@@ -81,6 +81,7 @@ model Product {
   id                 String     @id @default(uuid())
   name               String     @map("nome")
   slug               String     @unique
+  sku                String?
   description        String
   price              Decimal    @map("preco") @db.Decimal(10, 2)
   material           Material

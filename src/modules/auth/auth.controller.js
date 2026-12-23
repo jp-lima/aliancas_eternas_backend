@@ -19,7 +19,7 @@ export async function refresh(req, res) {
 
   if (!rawToken) {
     clearAuthCookies(res);
-    return res.status(401).json({ error: 'Unauthorized' });
+    return res.status(401).json({ error: 'Não autorizado' });
   }
 
   try {

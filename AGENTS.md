@@ -2,6 +2,10 @@
 
 Express + Prisma 7 (PostgreSQL/Supabase) backend for the "Alianças Eternas" ecommerce.
 
+## Rules
+
+- response messages from the endpoints must always be in Brazilian Portuguese
+
 ## Commands
 
 - `npm run dev` — start API with `node --watch src/server.js`
@@ -42,7 +46,7 @@ There is currently no test suite, linter, or typecheck script.
 
 - `src/server.js` — HTTP listener + graceful shutdown
 - `src/app.js` — Express app, CORS, cookie parser, JSON, `/health` and `/health/db` routes, `/auth` router; errors are JSON; `ZodError` maps to 400; 500 hides internal message
-- `src/config/env.js` — env schema
+- `src/config/env.js` — env schema; `src/config/zod.js` — locale `pt-BR` do Zod (importe `z` dele para mensagens de validação em português)
 - `src/lib/` — Prisma client, Supabase client, storage helpers, `password.js`, `tokens.js`, `cookies.js`, `http-error.js`
 - `src/middlewares/` — `validate.js`, `auth.js`, `origin.js`, `rate-limit.js`
 - `src/modules/auth/` — `auth.routes.js`, `auth.controller.js`, `auth.service.js`, `auth.schemas.js`

@@ -51,7 +51,7 @@ Restrição importante: com `SameSite=Lax` e sem CSRF token, frontend e API prec
 
 ### Rate limit
 
-- `express-rate-limit` em `register`/`login` (ex.: 20 req / 15 min por IP) e em `refresh` (ex.: 60 req / 15 min por IP), retornando `429 { error: 'Too many requests' }`.
+- `express-rate-limit` em `register`/`login` (ex.: 20 req / 15 min por IP) e em `refresh` (ex.: 60 req / 15 min por IP), retornando `429 { error: 'Muitas requisições' }`.
 - Se houver proxy reverso, configurar `app.set('trust proxy', 1)` (ver observação do express-rate-limit sobre trust proxy).
 
 ### Dependências novas
@@ -108,7 +108,7 @@ E em `User`: `refreshTokens RefreshToken[]`.
 
 ## 2. Endpoints e contratos
 
-Base: `/auth`. Todas as respostas são JSON (exceto `204`). Erros seguem o padrão já existente em `src/app.js`: `{ "error": "..." }` e, para Zod, `{ "error": "Validation error", "issues": [...] }`.
+Base: `/auth`. Todas as respostas são JSON (exceto `204`). Erros seguem o padrão já existente em `src/app.js`: `{ "error": "..." }` e, para Zod, `{ "error": "Erro de validação", "issues": [...] }` (mensagens em pt-BR via `src/config/zod.js`).
 
 ### `PublicUser` (shape de resposta)
 
@@ -159,7 +159,7 @@ Respostas:
 
 - `201` `{ "user": PublicUser }` + `Set-Cookie` (access + refresh)
 - `400` validação
-- `409` `{ "error": "Email Já está em uso." }` (catch Prisma `P2002`)
+- `409` `{ "error": "Email já está em uso" }` (catch Prisma `P2002`)
 - `429` rate limit
 
 ### `POST /auth/login`
@@ -172,7 +172,7 @@ Request body:
 
 Validação: `email` (`z.email()`, lowercase), `password` min 1 max 128.
 
-Comportamento: busca user por email → `argon2.verify` → se qualquer um falhar, `401 { "error": "Invalid email or password" }` (mensagem genérica, evita enumeração; opcionalmente rodar um verify "dummy" quando o email não existe para uniformizar tempo). Sucesso: cria refresh token no banco, seta cookies.
+Comportamento: busca user por email → `argon2.verify` → se qualquer um falhar, `401 { "error": "Email ou senha inválidos" }` (mensagem genérica, evita enumeração; opcionalmente rodar um verify "dummy" quando o email não existe para uniformizar tempo). Sucesso: cria refresh token no banco, seta cookies.
 
 Respostas:
 
@@ -301,7 +301,7 @@ App carrega → (opcional) chama GET /auth/me
 | Middleware       | Onde       | Comportamento                                    |
 | ---------------- | ---------- | ------------------------------------------------ |
 | `express.json()` | global     | parseia JSON                                     |
-| 404 handler      | após rotas | `404 { error: 'Not found' }`                     |
+| 404 handler      | após rotas | `404 { error: 'Não encontrado' }`                |
 | error handler    | final      | `ZodError` → `400`; demais → `err.status ?? 500` |
 
 ### Novos
@@ -311,10 +311,10 @@ App carrega → (opcional) chama GET /auth/me
 | `cookieParser()`                                        | `src/app.js` (global)           | todas as rotas                                                                                      | popula `req.cookies`                                                                                                                                              |
 | `cors({ origin: env.FRONTEND_URL, credentials: true })` | `src/app.js` (global)           | todas as rotas                                                                                      | libera frontend same-site; se não houver frontend em outra origem, pode ficar condicional                                                                         |
 | `validateBody(schema)`                                  | `src/middlewares/validate.js`   | rotas com body                                                                                      | `req.body = schema.parse(req.body)`; `ZodError` cai no handler global → `400`                                                                                     |
-| `requireAuth`                                           | `src/middlewares/auth.js`       | rotas protegidas (`GET /auth/me` e futuras)                                                         | lê `req.cookies.access_token`; `jwtVerify` (secret, `iss`, `aud`); sucesso → `req.user = { id, role }`; falha → `401 { error: 'Unauthorized' }`                   |
-| `requireRole(...roles)`                                 | `src/middlewares/auth.js`       | rotas admin futuras (CRUD de produtos)                                                              | assume `requireAuth` antes; `403 { error: 'Forbidden' }` se role fora da lista                                                                                    |
-| `requireTrustedOrigin`                                  | `src/middlewares/origin.js`     | routers com cookie auth (auth router e futuras rotas de user/cart/orders/admin); **não** no webhook | ignora GET/HEAD/OPTIONS; valida `Origin` (fallback `Referer`) contra `FRONTEND_URL` e origem da própria API; ausente/estranho → `403 { error: 'Invalid origin' }` |
-| `authLimiter`                                           | `src/middlewares/rate-limit.js` | `POST /auth/register`, `POST /auth/login`                                                           | 20 req / 15 min / IP; excedeu → `429 { error: 'Too many requests' }`                                                                                              |
+| `requireAuth`                                           | `src/middlewares/auth.js`       | rotas protegidas (`GET /auth/me` e futuras)                                                         | lê `req.cookies.access_token`; `jwtVerify` (secret, `iss`, `aud`); sucesso → `req.user = { id, role }`; falha → `401 { error: 'Não autorizado' }`                   |
+| `requireRole(...roles)`                                 | `src/middlewares/auth.js`       | rotas admin futuras (CRUD de produtos)                                                              | assume `requireAuth` antes; `403 { error: 'Acesso negado' }` se role fora da lista                                                                                    |
+| `requireTrustedOrigin`                                  | `src/middlewares/origin.js`     | routers com cookie auth (auth router e futuras rotas de user/cart/orders/admin); **não** no webhook | ignora GET/HEAD/OPTIONS; valida `Origin` (fallback `Referer`) contra `FRONTEND_URL` e origem da própria API; ausente/estranho → `403 { error: 'Origem inválida' }` |
+| `authLimiter`                                           | `src/middlewares/rate-limit.js` | `POST /auth/register`, `POST /auth/login`                                                           | 20 req / 15 min / IP; excedeu → `429 { error: 'Muitas requisições' }`                                                                                              |
 | `refreshLimiter`                                        | `src/middlewares/rate-limit.js` | `POST /auth/refresh`                                                                                | 60 req / 15 min / IP; excedeu → `429`                                                                                                                             |
 
 Observações:
@@ -371,8 +371,8 @@ AGENTS.md                          # atualizar comandos/estrutura após implemen
 - **`tokens.js`**: `SignJWT` com `setProtectedHeader({ alg: 'HS256', typ: 'JWT' })`, `setSubject(user.id)`, `setIssuer('aliancas-eternas')`, `setAudience('aliancas-eternas-web')`, `setIssuedAt()`, `setExpirationTime(...)`, `sign(secret)`; `jwtVerify(token, secret, { issuer, audience })` retornando `null` em qualquer erro. `generateRefreshToken` usa `randomBytes(32).toString('base64url')`; `hashRefreshToken` usa `createHash('sha256')`.
 - **`cookies.js`**: opções comuns (`httpOnly: true`, `secure: env.NODE_ENV === 'production'`, `sameSite: 'lax'`, `domain: env.COOKIE_DOMAIN`); `access` com `path: '/'` e `maxAge` em ms; `refresh` com `path: '/auth'` e `maxAge` de `REFRESH_TOKEN_TTL_DAYS`.
 - **`auth.service.js`**:
-  - `register(input)`: normaliza email, hash, cria user; catch `P2002` → `HttpError(409, 'Email already in use')`.
-  - `login(email, password)`: find + verify; falha → `HttpError(401, 'Invalid email or password')`.
+  - `register(input)`: normaliza email, hash, cria user; catch `P2002` → `HttpError(409, 'Email já está em uso')`.
+  - `login(email, password)`: find + verify; falha → `HttpError(401, 'Email ou senha inválidos')`.
   - `issueSession(user)`: gera refresh, salva hash + `expiresAt`, assina access, retorna `{ user, accessToken, refreshToken }`.
   - `rotateRefreshToken(raw)`: lookup + validações + transação de rotação + reuso.
   - `logout(raw)`: revoga se existir (sem lançar erro).

@@ -34,7 +34,7 @@ export function requireTrustedOrigin(req, res, next) {
   const origin = getRequestOrigin(req);
 
   if (!origin || !getAllowedOrigins(req).has(origin)) {
-    return res.status(403).json({ error: 'Invalid origin' });
+    return res.status(403).json({ error: 'Origem inválida' });
   }
 
   next();

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../../config/zod.js';
 
 const emailSchema = z.string().trim().toLowerCase().pipe(z.email());
 

@@ -47,9 +47,9 @@ Baseado em `docs/auth-plan.md`. Status: **implementado e testado manualmente**.
 
 - [x] `validate.js`: `validateBody(schema)` substituindo `req.body` pelo resultado do parse
 - [x] `auth.js`:
-  - [x] `requireAuth` — lê `access_token`, verifica JWT, seta `req.user = { id, role }`; falha → `401 { error: "Unauthorized" }`
-  - [x] `requireRole(...roles)` — `403 { error: "Forbidden" }` quando role não permitida
-- [x] `origin.js`: `requireTrustedOrigin` — ignora GET/HEAD/OPTIONS; valida `Origin` (fallback `Referer`) contra `FRONTEND_URL` e origem da API; falha → `403 { error: "Invalid origin" }`
+  - [x] `requireAuth` — lê `access_token`, verifica JWT, seta `req.user = { id, role }`; falha → `401 { error: "Não autorizado" }`
+  - [x] `requireRole(...roles)` — `403 { error: "Acesso negado" }` quando role não permitida
+- [x] `origin.js`: `requireTrustedOrigin` — ignora GET/HEAD/OPTIONS; valida `Origin` (fallback `Referer`) contra `FRONTEND_URL` e origem da API; falha → `403 { error: "Origem inválida" }`
 - [x] `rate-limit.js`: `authLimiter` (20 req / 15 min) e `refreshLimiter` (60 req / 15 min), resposta JSON `429`
 
 ## 6. Módulo Auth (`src/modules/auth/`)
@@ -59,8 +59,8 @@ Baseado em `docs/auth-plan.md`. Status: **implementado e testado manualmente**.
   - [x] `loginSchema` — `email`, `password`
 - [x] `src/utils/public-user.js`: `publicUserSelect` + `toPublicUser` (sem `passwordHashed`, `birthday` em `YYYY-MM-DD`)
 - [x] `auth.service.js`:
-  - [x] `register(input)` — normaliza email, hash argon2, cria user; `P2002` → `409 Email already in use`
-  - [x] `login(email, password)` — verify argon2; falha → `401 Invalid email or password`
+  - [x] `register(input)` — normaliza email, hash argon2, cria user; `P2002` → `409 Email já está em uso`
+  - [x] `login(email, password)` — verify argon2; falha → `401 Email ou senha inválidos`
   - [x] `issueSession(user)` — cria refresh no banco + assina access; retorna `{ user, accessToken, refreshToken }`
   - [x] `rotateRefreshToken(raw)` — valida hash/expiração/revogação; reuso revoga todos os tokens do user; transação atômica revoga antigo + cria novo; access com role atual do banco
   - [x] `logout(raw)` — revoga token se existir, sem lançar erro

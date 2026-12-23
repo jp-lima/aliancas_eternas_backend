@@ -28,12 +28,12 @@ app.get('/health/db', async (req, res) => {
 app.use('/auth', authRouter);
 
 app.use((req, res) => {
-  res.status(404).json({ error: 'Not found' });
+  res.status(404).json({ error: 'Não encontrado' });
 });
 
 app.use((err, req, res, next) => {
   if (err instanceof ZodError) {
-    return res.status(400).json({ error: 'Validation error', issues: err.issues });
+    return res.status(400).json({ error: 'Erro de validação', issues: err.issues });
   }
 
   const status = err.status ?? 500;
@@ -43,6 +43,6 @@ app.use((err, req, res, next) => {
   }
 
   res.status(status).json({
-    error: status >= 500 ? 'Internal server error' : (err.message ?? 'Request failed'),
+    error: status >= 500 ? 'Erro interno do servidor' : (err.message ?? 'Falha na requisição'),
   });
 });
