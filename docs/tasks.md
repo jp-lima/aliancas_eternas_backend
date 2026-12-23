@@ -1,115 +1,160 @@
-# Tasks — Auth (register, login, refresh, logout)
+# Tasks — CRUD Admin de Produtos
 
-Baseado em `docs/auth-plan.md`. Status: **implementado e testado manualmente**.
+Status: **implementado e testado manualmente** (testes automatizados removidos — `AGENTS.md` → Rules: não criar testes).
 
-> Nota de banco: o Supabase atual não tem histórico de migrations (`_prisma_migrations` inexistente), então `prisma migrate dev` pediria reset do schema `public`. O model `RefreshToken` foi aplicado com `npx prisma db push` (script `npm run db:push`), preservando os dados. Criar baseline de migrations fica como tarefa futura, se desejado.
+Baseado em `docs/admin-products-plan.md`. Marcar `[x]` conforme concluir.
 
 ## 0. Decisões assumidas
 
-- Base das rotas: `/auth` (register, login, refresh, logout, me).
-- Registro faz auto-login (seta cookies no `201`).
-- `GET /auth/me` incluído.
-- Access: JWT HS256 15 min; refresh: opaco 30 dias, hash SHA-256 no banco, rotação + detecção de reuso.
-- Sem CSRF token: `SameSite=Lax` + `requireTrustedOrigin` + JSON.
-- Frontend e API same-site.
+- Base `/admin/products` com `requireTrustedOrigin`, `requireAuth`, `requireRole('ADMIN')`.
+- Mídia centralizada em `POST`/`PATCH`; **sem** endpoints separados de mídia.
+- `POST`/`PATCH` aceitam **apenas `multipart/form-data`** (JSON/outros → `415`).
+- `files` (sequência de arquivos) + `positions` (JSON array de inteiros, ex.: `[0,2]`) em pares por índice; posições `0–2`, máx. 3 por produto/request, lacunas permitidas.
+- `PATCH`: posição ocupada substitui; vazia adiciona; não citada intacta; `removePositions` remove (vazia = no-op).
+- Mensagens de resposta em pt-BR; validação Zod via `src/config/zod.js`.
 
 ## 1. Dependências
 
-- [x] Instalar `argon2`, `jose`, `cookie-parser`, `cors`, `express-rate-limit`
-- [x] Conferir que `package.json` e `package-lock.json` foram atualizados
+- [x] Instalar `multer`
+- [x] Conferir `package.json` e `package-lock.json`
 
 ## 2. Prisma
 
-- [x] Adicionar model `RefreshToken` em `prisma/schema.prisma` (`id`, `userId`, `tokenHash @unique`, `expiresAt`, `revokedAt?`, `createdAt`, índices `userId`/`expiresAt`, `@@map("refresh_tokens")`)
-- [x] Adicionar relação `refreshTokens RefreshToken[]` em `User`
+- [x] Adicionar `@@unique([productId, position])` em `ProductMedia` (schema já tem `Product.sku String?`)
 - [x] Validar schema (`npx prisma validate`)
-- [x] Aplicar schema no banco (`npx prisma db push` — substitui `migrate dev` por falta de histórico de migrations; ver nota acima)
+- [x] Aplicar schema no banco (`npm run db:push`; verificar antes se há `product_media` com posição duplicada)
 - [x] Regenerar client (`npm run db:generate`)
 
-## 3. Ambiente
+## 3. Storage (`src/lib/storage.js`)
 
-- [x] `src/config/env.js`: adicionar `JWT_ACCESS_SECRET` (`min(32)`), `ACCESS_TOKEN_TTL_MINUTES` (default 15), `REFRESH_TOKEN_TTL_DAYS` (default 30), `FRONTEND_URL` (`z.url()`), `COOKIE_DOMAIN` (opcional)
-- [x] `.env.example`: documentar as novas variáveis
-- [x] `.env` local: adicionar `JWT_ACCESS_SECRET` (>= 32 chars), `FRONTEND_URL` etc.
+- [x] Adicionar `storagePathFromPublicUrl(url)`: remove prefixo público do bucket, `decodeURIComponent` e valida que pertence ao bucket configurado
 
-## 4. Libs (`src/lib/`)
+## 4. Middlewares
 
-- [x] `password.js`: `hashPassword` (argon2id default) e `verifyPassword` (retorna `false` em erro de digest)
-- [x] `tokens.js`:
-  - [x] `signAccessToken(user)` — HS256, `sub`, `role`, `iss`, `aud`, `iat`, `exp`
-  - [x] `verifyAccessToken(token)` — valida assinatura, `iss`, `aud`; retorna `null` em falha
-  - [x] `generateRefreshToken()` — 32 bytes `base64url`
-  - [x] `hashRefreshToken(token)` — SHA-256 hex
-- [x] `cookies.js`: constantes dos cookies, `setAuthCookies`, `clearAuthCookies` (opções iguais no clear: `path`, `sameSite`, `secure`, `domain`)
-- [x] `http-error.js`: `HttpError(status, message)`
+- [x] `src/middlewares/validate.js`:
+  - [x] `validateQuery(schema)` — parseia `req.query` em `req.validatedQuery` (não sobrescrever `req.query`)
+  - [x] `validateParams(schema)` — parseia `req.params` em `req.validatedParams`
+- [x] `src/middlewares/upload.js`:
+  - [x] `requireMultipart` — rejeita POST/PATCH sem `multipart/form-data` com `415 { error: "Tipo de conteúdo não suportado" }`
+  - [x] `uploadImages` — wrapper `multer`:
+    - [x] `memoryStorage`, `.array('files', 3)`
+    - [x] `limits: { fileSize: 5MB, files: 3, fields: 50, fieldSize: 1MB }`
+    - [x] `fileFilter`: apenas `image/jpeg`, `image/png`, `image/webp`; inválido → `HttpError(415, "Tipo de arquivo não suportado")`
+    - [x] traduzir `MulterError`: `LIMIT_FILE_SIZE` → `413 "Arquivo muito grande"`; `LIMIT_FILE_COUNT`/`LIMIT_UNEXPECTED_FILE` → `400 "Máximo de 3 arquivos por requisição"`; outros `LIMIT_*` → `400` em pt-BR
 
-## 5. Middlewares (`src/middlewares/`)
+## 5. Utils
 
-- [x] `validate.js`: `validateBody(schema)` substituindo `req.body` pelo resultado do parse
-- [x] `auth.js`:
-  - [x] `requireAuth` — lê `access_token`, verifica JWT, seta `req.user = { id, role }`; falha → `401 { error: "Não autorizado" }`
-  - [x] `requireRole(...roles)` — `403 { error: "Acesso negado" }` quando role não permitida
-- [x] `origin.js`: `requireTrustedOrigin` — ignora GET/HEAD/OPTIONS; valida `Origin` (fallback `Referer`) contra `FRONTEND_URL` e origem da API; falha → `403 { error: "Origem inválida" }`
-- [x] `rate-limit.js`: `authLimiter` (20 req / 15 min) e `refreshLimiter` (60 req / 15 min), resposta JSON `429`
+- [x] `src/utils/slug.js`: `slugify(name)` (normaliza acentos, lowercase, não alfanumérico → `-`, colapsa/trim)
+- [x] `src/utils/public-product.js`:
+  - [x] `productInclude` com `media` ordenada por `position asc` (desempate `createdAt asc`)
+  - [x] `toPublicProduct(product)` com `sku`, decimais `price`/`size`/`weight` em string `toFixed(2)`, mídias `{ id, position, imageUrl, createdAt }`
 
-## 6. Módulo Auth (`src/modules/auth/`)
+## 6. Módulo Products (`src/modules/products/`)
 
-- [x] `auth.schemas.js`:
-  - [x] `registerSchema` — `name` 2–100, `email` (`z.email()`, trim + lowercase), `password` 8–128, opcionais `gender`, `birthday` (`z.iso.date()`), `phone`, `cpf`; sem `role`
-  - [x] `loginSchema` — `email`, `password`
-- [x] `src/utils/public-user.js`: `publicUserSelect` + `toPublicUser` (sem `passwordHashed`, `birthday` em `YYYY-MM-DD`)
-- [x] `auth.service.js`:
-  - [x] `register(input)` — normaliza email, hash argon2, cria user; `P2002` → `409 Email já está em uso`
-  - [x] `login(email, password)` — verify argon2; falha → `401 Email ou senha inválidos`
-  - [x] `issueSession(user)` — cria refresh no banco + assina access; retorna `{ user, accessToken, refreshToken }`
-  - [x] `rotateRefreshToken(raw)` — valida hash/expiração/revogação; reuso revoga todos os tokens do user; transação atômica revoga antigo + cria novo; access com role atual do banco
-  - [x] `logout(raw)` — revoga token se existir, sem lançar erro
-  - [x] `getUserById(id)` — para `/auth/me`
-- [x] `auth.controller.js`: handlers `register`, `login`, `refresh`, `logout`, `me`; seta/limpa cookies; respostas conforme contrato
-- [x] `auth.routes.js`:
-  - [x] `router.use(requireTrustedOrigin)`
-  - [x] `POST /register` (`authLimiter`, `validateBody`, controller)
-  - [x] `POST /login` (`authLimiter`, `validateBody`, controller)
-  - [x] `POST /refresh` (`refreshLimiter`, controller)
-  - [x] `POST /logout` (controller)
-  - [x] `GET /me` (`requireAuth`, controller)
+### `product.schemas.js`
+- [x] Enums: `productMaterialSchema` (só `PRATA`, `MOEDA_ANTIGA_BANHO_OURO_18K`, `ACO_INOXIDAVEL`) e `occasionSchema`
+- [x] `slugSchema` (trim/lowercase/regex, 2–180)
+- [x] Preprocess multipart:
+  - [x] `formNumber` (string numérica finita; `""` inválido)
+  - [x] `formInt` (inteiro estrito >= 0; rejeitar `"1.5"`, `"1e2"`)
+  - [x] `formBoolean` estrito (`"true"`/`"false"` ou boolean; não usar `coerce.boolean`)
+  - [x] `formArray(itemSchema)` (string única → array de 1; array mantido)
+  - [x] `nullableSku` (`""`/`null` → `null`; trim 1–100; ausente em PATCH mantém)
+  - [x] `positionsSchema`: campo texto JSON array de int 0–2, único por request, opcional
+  - [x] `removePositionsSchema`: campo texto JSON array de int 0–2, único por request, opcional (só PATCH)
+- [x] `createProductSchema`: regras da tabela do plano; sem `removePositions`; defaults aplicados só no create
+- [x] `updateProductSchema`: parcial sem defaults em omitidos + `active` + `positions` + `removePositions`; refine exigindo ao menos um campo reconhecido ou `removePositions` (arquivos checados em `parseMediaRequest`)
+- [x] `listProductsQuerySchema` (`page`, `limit` 1–100, `search`, `material`, `occasion`, `active` `"true"`/`"false"`) e `productIdParamSchema`
+- [x] `parseMediaRequest(req)`:
+  - [x] `files` e `positions` com mesmo tamanho; `positions` não vazio sem `files` → `400` (`positions=[]` sem `files` é aceito)
+  - [x] `removePositions` (PATCH) e `positions` sem interseção → `400`
+  - [x] retornar `{ files, positions, removePositions }` com mensagens em pt-BR
 
-## 7. App (`src/app.js`)
+### `product-media.service.js`
+- [x] `uploadProductFiles(productId, files)`:
+  - [x] path `products/{productId}/{randomUUID()}.{ext}` (extensão pelo MIME)
+  - [x] `uploadFile(path, buffer, { contentType })` + `getPublicUrl(path)`
+  - [x] falha parcial → `deleteFiles` dos já enviados e propaga erro
+- [x] `deleteStoredMedia(imageUrls)` — `deleteFiles` via `storagePathFromPublicUrl`, best-effort (ignora ausente)
+- [x] Helpers para montar linhas `{ position, imageUrl }` a partir dos pares validados
 
-- [x] `app.set('trust proxy', 1)` em produção
-- [x] `app.use(cors({ origin: env.FRONTEND_URL, credentials: true }))`
-- [x] `app.use(cookieParser())`
-- [x] Montar `app.use('/auth', authRouter)` antes do 404
-- [x] Revisar error handler: 500 sem vazar `err.message`
+### `product.service.js`
+- [x] `listProducts(filters)` — where dinâmico (`active`, `material`, `occasion` has, `search` OR em `name`/`slug`/`sku` com `mode: 'insensitive'`), paginação e `total`/`totalPages`
+- [x] `getProductById(id)` — 404 `"Produto não encontrado"`
+- [x] `createProduct(input, files)`:
+  - [x] `productId = randomUUID()`
+  - [x] slug manual ou `slugify(name)`; colisão manual → `409 "Slug já está em uso"`; automática → retry `-2`, `-3`...
+  - [x] upload dos arquivos e criação em `prisma.$transaction` (Product + ProductMedia)
+  - [x] falha no banco → apaga arquivos enviados
+- [x] `updateProduct(id, input, files)`:
+  - [x] busca produto (404); slug de outro produto → `409`
+  - [x] upload dos novos arquivos
+  - [x] transação: update parcial do produto; para cada par `(position, file)` substitui linha existente na posição (guarda URL antiga) ou cria se vazia; para cada `removePositions` apaga linha se existir (no-op se vazia)
+  - [x] conflito de slot (`P2002`/`P2025`) → rollback + apaga novos arquivos + `409 "Conflito ao atualizar mídia, tente novamente"`
+  - [x] após commit: apaga arquivos antigos (best-effort; loga falha)
+- [x] `deleteProduct(id)` — hard delete (`prisma.product.delete`); `ProductMedia` em cascata; 404 se não existir
+
+### Controller e rotas
+- [x] `product.controller.js`: handlers `list`, `getOne`, `create`, `update`, `remove`; respostas `{ product }`, `{ data, meta }`, `204`; usa `req.files`
+- [x] `product.routes.js`:
+  - [x] `router.use(requireTrustedOrigin, requireAuth, requireRole('ADMIN'))`
+  - [x] `GET /` → `validateQuery`, `list`
+  - [x] `GET /:id` → `validateParams`, `getOne`
+  - [x] `POST /` → `requireMultipart`, `uploadImages`, `validateBody(createProductSchema)`, `create`
+  - [x] `PATCH /:id` → `validateParams`, `requireMultipart`, `uploadImages`, `validateBody(updateProductSchema)`, `update`
+  - [x] `DELETE /:id` → `validateParams`, `remove`
+  - [x] Nenhuma rota `/media` separada
+- [x] `src/app.js`: montar `app.use('/admin/products', adminProductRouter)` antes do 404
+
+## 7. Mensagens (pt-BR)
+
+- [x] Conferir mensagens planejadas: `401 "Não autorizado"`, `403 "Acesso negado"`, `409 "Slug já está em uso"`, `404 "Produto não encontrado"`, `415 "Tipo de conteúdo não suportado"`, `413 "Arquivo muito grande"`, `415 "Tipo de arquivo não suportado"`, `400 "Máximo de 3 arquivos por requisição"`, erros de `positions`/`removePositions`, `409 "Conflito ao atualizar mídia, tente novamente"`
+- [x] Nenhuma mensagem de erro em inglês vazando de `multer`/Zod/serviços
 
 ## 8. Testes manuais
 
-- [x] `POST /auth/register` → `201`, `Set-Cookie` de access + refresh, user sem `passwordHashed`
-- [x] `POST /auth/register` com email repetido → `409`
-- [x] `POST /auth/register` com body inválido → `400` + issues
-- [x] `POST /auth/register` com `"role": "ADMIN"` → user continua `USER`
-- [x] `POST /auth/login` senha errada / email inexistente → `401` genérico
-- [x] `POST /auth/login` correto → `200` + cookies
-- [x] `GET /auth/me` com cookie → `200`; sem cookie → `401`
-- [x] `POST /auth/refresh` → `200` + cookies novos; token antigo revogado
-- [x] Reusar refresh token antigo → `401` e todas as sessões do user revogadas
-- [x] `POST /auth/logout` → `204` + cookies limpos; `/auth/me` e `/auth/refresh` depois → `401`
-- [x] `POST /auth/refresh` sem cookie → `401` + cookies limpos
-- [x] `POST /auth/logout` sem cookie → `204`
-- [x] POST em `/auth/login` com `Origin` inválida → `403`
-- [x] POST em `/auth/login` sem `Origin` → `403`; com `Referer` válido → `200`
-- [x] Exceder rate limit em login → `429`
+- [x] Sem cookie → `401`; usuário `USER` → `403`; Origin inválida → `403`
+- [x] `POST /admin/products` multipart mínimo → `201`, slug automático, `sku: null`, `media: []`
+- [x] `POST` com JSON → `415`
+- [x] `POST` com `sku` preenchido → `201`; dois produtos mesmo `sku` → ambos `201`
+- [x] `POST` com slug manual duplicado → `409`
+- [x] `POST` com `material=PRATA_925` → `400`; `occasion` ausente/repetida → `400`; `occasion` com 1 valor repetido → aceito
+- [x] `POST` com `price=abc`/negativo → `400`
+- [x] `POST` com 2 arquivos e `positions=[0,2]` → `201`, mídias ordenadas, lacuna na 1 ok
+- [x] `POST` com `files` sem `positions`, `positions` sem `files`, tamanhos diferentes → `400`
+- [x] `POST` com `positions` duplicada, `-1` ou `3` → `400`
+- [x] `POST` com 4 arquivos → `400`; arquivo > 5 MB → `413`; MIME inválido → `415`
+- [x] `PATCH` parcial só `stock` (multipart) → `200` demais campos intactos
+- [x] `PATCH` sem campos reconhecidos nem mídia → `400`; `PATCH` JSON → `415`
+- [x] `PATCH` com `positions=[0]` + novo arquivo em posição ocupada → `200`, linha nova na mesma posição, arquivo antigo removido do Storage, demais posições intactas
+- [x] `PATCH` com `positions=[1]` + arquivo em posição vazia → `200`, cria mídia
+- [x] `PATCH` com `removePositions=[2]` → `200` remove mídia/arquivo; repetir → `200` no-op
+- [x] `PATCH` com `positions=[1]` + arquivo e `removePositions=[1]` → `400`
+- [x] `PATCH` com `removePositions` duplicada → `400`
+- [x] `PATCH` combinando campo + remoção + novo arquivo em outra posição → `200`
+- [x] `PATCH` com `slug` de outro produto → `409`; `sku=` → `null`
+- [x] `GET /admin/products/:id` inexistente → `404`; UUID inválido → `400`
+- [x] `GET /admin/products` com paginação, `search` (nome/slug/sku), `material`, `occasion`, `active`
+- [x] `DELETE` → `204` remove produto (e mídias em cascata); `GET` depois → `404`; segundo `DELETE` → `404`
+- [x] Produto nunca passa de 3 mídias (posições 0,1,2)
 
-## 9. Documentação
+## 9. Testes automatizados
 
-- [x] Atualizar `AGENTS.md` com novas envs, dependências, estrutura e fluxo de auth
-- [x] Revisar `docs/auth-plan.md` e `docs/tasks.md` (nota sobre `db push` em vez de `migrate dev`)
+- Removidos por regra do projeto (`AGENTS.md` → Rules: não criar testes). Cobertura via testes manuais da seção 8.
 
-## 10. Fora de escopo (não fazer agora)
+## 10. Documentação
 
-- [ ] Recuperação/troca de senha, verificação de email, 2FA, OAuth
-- [ ] Seed/criação de admin
-- [ ] Endpoints de cart/orders/admin
-- [ ] Job de limpeza de refresh tokens expirados
-- [ ] Webhook de pagamento
-- [ ] Baseline de migrations Prisma / adotar `prisma migrate` no futuro
+- [x] Atualizar `AGENTS.md` (estrutura, rotas admin, multer, multipart-only, `@@unique` de media)
+- [x] Revisar `docs/admin-products-plan.md` e `docs/tasks.md`
+
+## 11. Fora de escopo (não fazer agora)
+
+- [ ] Catálogo público (`GET /products`, `GET /products/:slug`)
+- [ ] CRUD de cart/orders, webhook, job de pedidos
+- [ ] Hard delete de produto ou mídia
+- [ ] Mover mídia existente de posição sem reenviar arquivo
+- [ ] Mais de 3 mídias por produto; corpo JSON nos endpoints admin de escrita
+- [ ] Transformação/otimização de imagens, thumbnails, CDN, signed URLs
+- [ ] Gerenciamento de usuários admin/seed
+- [ ] Busca full-text, filtros de preço/tamanho, ordenação customizada, facets
+- [ ] Logs de auditoria de alterações admin

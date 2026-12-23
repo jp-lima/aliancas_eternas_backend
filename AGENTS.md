@@ -5,6 +5,7 @@ Express + Prisma 7 (PostgreSQL/Supabase) backend for the "Alianças Eternas" eco
 ## Rules
 
 - response messages from the endpoints must always be in Brazilian Portuguese
+- Never create tests (unit, integration, e2e) or test scripts in this repository — do not add new test files; only run existing tests if asked.
 
 ## Commands
 
@@ -15,9 +16,13 @@ Express + Prisma 7 (PostgreSQL/Supabase) backend for the "Alianças Eternas" eco
 - `npm run db:migrate` — run `prisma migrate dev` (requires live Supabase DB)
   - Gotcha: the current Supabase DB was created via `db push` and has **no `_prisma_migrations` history**, so `prisma migrate dev` wants to reset the `public` schema. Use `npm run db:push` for additive schema changes until a baseline migration is created; never accept the reset on the live DB.
 - `npm run db:studio` — open Prisma Studio
+- `npm test` — run unit + integration tests (Vitest)
+- `npm run test:unit` — unit tests (`tests/unit`)
+- `npm run test:integration` — integration tests (`tests/integration`, SQLite)
+- `npm run test:watch` — Vitest watch mode
 - `npx prisma validate` / `npx prisma format` — schema checks, work without a DB
 
-There is currently no test suite, linter, or typecheck script.
+There is no linter or typecheck script.
 
 ## Prisma / generated client gotchas
 
@@ -25,7 +30,7 @@ There is currently no test suite, linter, or typecheck script.
 - Prisma 7 setup: `prisma/schema.prisma` intentionally has **no `url`** in `datasource db`. The URL comes from `SUPABASE_CONNECTION_STRING`, read by `prisma.config.js` for CLI commands and by `@prisma/adapter-pg` in `src/lib/prisma.js` at runtime. Keep both in sync; do not add `url = env(...)` to the schema.
 - `src/lib/prisma.js` imports the client from `../generated/prisma/client.ts` (with `.ts` extension). All regular source files are plain ESM JavaScript with `.js` relative imports (project uses `"type": "module"` and Node >= 22.18).
 - Schema convention: PascalCase singular models (`Product`, `Order`, `OrderItem`, `CartItem`), camelCase Prisma fields mapped via `@map` to snake_case/Portuguese DB columns (`nome`, `preco`, `created_at`, `password_hashed`), and `@@map` to snake_case plural tables.
-- Domain rules encoded in schema: products use soft delete (`Product.active`, default `true`); `OrderItem` has `onDelete: Restrict` on `product`/`order` to preserve order history; `OrderItem.materialChoice` is nullable and the PRATA-only rule is expected to be enforced in Zod, not the DB.
+- Domain rules encoded in schema: products keep `Product.active` (default `true`) for availability/listing and optional non-unique `Product.sku`; `DELETE /admin/products/:id` is a **hard delete** (`ProductMedia` rows cascade, `product_media.product_id` FK `onDelete: Cascade`); `ProductMedia` is unique per `(productId, position)` (positions `0–2`, max 3 per product); `OrderItem` has `onDelete: Restrict` on `product`/`order` to preserve order history (a product referenced by an order cannot be hard-deleted); `OrderItem.materialChoice` is nullable and the PRATA-only rule is expected to be enforced in Zod, not the DB.
 
 ## Environment
 
@@ -42,13 +47,26 @@ There is currently no test suite, linter, or typecheck script.
 - Routes under `/auth`: `POST /register`, `POST /login`, `POST /refresh`, `POST /logout`, `GET /me`. Rate limits: 20 req/15min for register/login, 60 req/15min for refresh.
 - Middlewares: `requireAuth` (sets `req.user = { id, role }`), `requireRole(...roles)`, `validateBody(schema)`, `requireTrustedOrigin`, `authLimiter`/`refreshLimiter`. Protected routes should mount `requireAuth` and, for state-changing cookie-auth routes, `requireTrustedOrigin`.
 
+## Admin Products
+
+- Routes under `/admin/products` (all require `requireTrustedOrigin`, `requireAuth`, `requireRole('ADMIN')`): `GET /`, `GET /:id`, `POST /`, `PATCH /:id`, `DELETE /:id` (hard delete: deletes the product row, media rows cascade; `204`, or `404` if not found).
+- `POST` and `PATCH` are **`multipart/form-data` only** (other Content-Type → `415 "Tipo de conteúdo não suportado"`). There are no separate media endpoints; media is managed in the same request.
+- Fields: `name`, `slug` (auto from name on create when omitted; stable unless sent), `sku` (optional/nullable, non-unique, `""` → `null`), `description`, `price`, `material` (only `PRATA`, `MOEDA_ANTIGA_BANHO_OURO_18K`, `ACO_INOXIDAVEL`), `occasion` (array, min 1, unique), `size`, `stock`, `weight`, `engravingAvailable`, `active` (PATCH only).
+- Decimal fields (`price`, `size`, `weight`) accept numeric strings and are stored with 2 decimals; responses return them as fixed 2-decimal strings.
+- Media: `files` (up to 3/request, 5 MB each, `image/jpeg|png|webp`) + `positions` (single text field with a JSON array of ints `0–2`, e.g. `[0,2]`; paired by index with `files`, unique per request, max 3 per product by slot uniqueness). On `PATCH`: occupied position is replaced (old DB row + old Storage file removed), empty position is added, positions absent are untouched; `removePositions` (single text field with JSON array e.g. `[1]`, PATCH only) removes media (empty slot is no-op); same position in `positions` and `removePositions` → `400`.
+- Storage path `products/{productId}/{uuid}.{ext}`; `ProductMedia.imageUrl` stores `getPublicUrl(path)` (bucket assumed public for reading); delete old objects after commit using `storagePathFromPublicUrl` (best-effort). Upload failures clean up newly uploaded files and leave DB unchanged. Conflict on media slot → `409 "Conflito ao atualizar mídia, tente novamente"`.
+- List query: `page`, `limit` (1–100, default 20), `search` (name/slug/sku, insensitive), `material`, `occasion`, `active`; ordered by `createdAt desc`.
+- Product write schemas coerce multipart strings via helpers (`formNumber`, `formInt`, `formBoolean` strict `"true"/"false"`, `formArray` for `occasion`, JSON-array parsing for `positions`/`removePositions`), and `parseMediaRequest` validates `files × positions × removePositions` before service.
+
 ## Structure
 
 - `src/server.js` — HTTP listener + graceful shutdown
-- `src/app.js` — Express app, CORS, cookie parser, JSON, `/health` and `/health/db` routes, `/auth` router; errors are JSON; `ZodError` maps to 400; 500 hides internal message
+- `src/app.js` — Express app, CORS, cookie parser, JSON, `/health` and `/health/db` routes, `/auth` and `/admin/products` routers; errors are JSON; `ZodError` maps to 400; 500 hides internal message
 - `src/config/env.js` — env schema; `src/config/zod.js` — locale `pt-BR` do Zod (importe `z` dele para mensagens de validação em português)
-- `src/lib/` — Prisma client, Supabase client, storage helpers, `password.js`, `tokens.js`, `cookies.js`, `http-error.js`
-- `src/middlewares/` — `validate.js`, `auth.js`, `origin.js`, `rate-limit.js`
+- `src/lib/` — Prisma client, Supabase client, storage helpers (`storagePathFromPublicUrl`), `password.js`, `tokens.js`, `cookies.js`, `http-error.js`
+- `src/middlewares/` — `validate.js` (`validateBody`, `validateQuery`, `validateParams`), `auth.js`, `origin.js`, `rate-limit.js`, `upload.js` (`requireMultipart`, `uploadImages` with multer)
 - `src/modules/auth/` — `auth.routes.js`, `auth.controller.js`, `auth.service.js`, `auth.schemas.js`
-- `src/utils/public-user.js` — safe user select/shape
-- `docs/auth-plan.md`, `docs/tasks.md` — auth plan and checklist
+- `src/modules/products/` — `product.routes.js`, `product.controller.js`, `product.service.js`, `product-media.service.js`, `product.schemas.js`
+- `src/utils/` — `public-user.js`, `public-product.js`, `slug.js`
+- `docs/auth-plan.md`, `docs/admin-products-plan.md`, `docs/tasks.md` — plans and checklist
+- Existing tests: Vitest + Supertest in `tests/` (`tests/unit`, `tests/integration`, SQLite schema `prisma/schema.test.prisma`); do not create new tests (see Rules)
