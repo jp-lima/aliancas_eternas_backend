@@ -11,6 +11,10 @@ beforeEach(async () => {
     refreshLimiter.resetKey(ip);
   }
 
+  await prisma.cartItem.deleteMany();
+  await prisma.cart.deleteMany();
+  await prisma.productMedia.deleteMany();
+  await prisma.product.deleteMany();
   await prisma.refreshToken.deleteMany();
   await prisma.user.deleteMany();
 });

@@ -5,7 +5,7 @@ Express + Prisma 7 (PostgreSQL/Supabase) backend for the "Alianças Eternas" eco
 ## Rules
 
 - response messages from the endpoints must always be in Brazilian Portuguese
-- Never create tests (unit, integration, e2e) or test scripts in this repository — do not add new test files; only run existing tests if asked.
+- IF you are the agent `build` never create tests (unit, integration, e2e) or test scripts in this repository — do not add new test files; only run existing tests if asked.
 
 ## Commands
 
