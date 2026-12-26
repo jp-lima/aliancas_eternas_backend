@@ -30,7 +30,7 @@ There is no linter or typecheck script.
 - Prisma 7 setup: `prisma/schema.prisma` intentionally has **no `url`** in `datasource db`. The URL comes from `SUPABASE_CONNECTION_STRING`, read by `prisma.config.js` for CLI commands and by `@prisma/adapter-pg` in `src/lib/prisma.js` at runtime. Keep both in sync; do not add `url = env(...)` to the schema.
 - `src/lib/prisma.js` imports the client from `../generated/prisma/client.ts` (with `.ts` extension). All regular source files are plain ESM JavaScript with `.js` relative imports (project uses `"type": "module"` and Node >= 22.18).
 - Schema convention: PascalCase singular models (`Product`, `Order`, `OrderItem`, `CartItem`), camelCase Prisma fields mapped via `@map` to snake_case/Portuguese DB columns (`nome`, `preco`, `created_at`, `password_hashed`), and `@@map` to snake_case plural tables.
-- Domain rules encoded in schema: products keep `Product.active` (default `true`) for availability/listing and optional non-unique `Product.sku`; `DELETE /admin/products/:id` is a **hard delete** (`ProductMedia` rows cascade, `product_media.product_id` FK `onDelete: Cascade`); `ProductMedia` is unique per `(productId, position)` (positions `0–2`, max 3 per product); `OrderItem` has `onDelete: Restrict` on `product`/`order` to preserve order history (a product referenced by an order cannot be hard-deleted); `OrderItem.materialChoice` is nullable and the PRATA-only rule is expected to be enforced in Zod, not the DB.
+- Domain rules encoded in schema: products keep `Product.active` (default `true`) for availability/listing and optional non-unique `Product.sku`; `DELETE /admin/products/:id` is a **hard delete** (`ProductMedia` rows cascade, `product_media.product_id` FK `onDelete: Cascade`); `ProductMedia` is unique per `(productId, position)` (positions `0–2`, max 3 per product); `Cart` is unique per user; `CartItem` has `createdAt` and unique `(cartId, productId)`, with `cart`/`product` cascade; `OrderItem` has `onDelete: Restrict` on `product`/`order` to preserve order history (a product referenced by an order cannot be hard-deleted); `OrderItem.materialChoice` is nullable and the PRATA-only rule is expected to be enforced in Zod, not the DB.
 
 ## Environment
 
@@ -65,16 +65,28 @@ There is no linter or typecheck script.
 - Responses: `{ data, meta }` for list and `{ product }` for detail; catalog shape (`toCatalogProduct`) excludes internal `sku` and `active`; `price`/`size`/`weight` are fixed 2-decimal strings; `media` ordered by `position`.
 - Inactive or nonexistent product detail → `404 "Produto não encontrado"`; invalid slug → `400` (Zod).
 
+## Cart
+
+- Routes under `/cart` require `requireAuth`; mutations also go through `requireTrustedOrigin`. Only logged-in users; guest cart stays in the frontend. Each user has at most one `Cart` (`Cart.userId @unique`).
+- `GET /cart`: returns `{ cart: ... }`; if the user has no cart, returns `{ cart: {} }` (does not create a row). Items ordered by `CartItem.createdAt asc`. Each item has `id`, `productId`, `quantity`, `unitPrice`, `subtotal`, `available` (`product.active && product.stock >= quantity`), `createdAt`, and `product` in catalog shape (`toCatalogProduct`). `totalItems` = sum of quantities; `totalPrice` = sum of all items (including `available: false`); decimals are 2-place strings.
+- `POST /cart/items` body JSON `{ productId, quantity }` (`requireJson` → `415` otherwise): creates the cart lazily; if the item exists, sums `quantity`; always returns `200 { cart }`. Nonexistent/inactive product → `404 "Produto não encontrado"`; final quantity > `product.stock` → `409 "Estoque insuficiente"`.
+- `PATCH /cart/items/:productId` body JSON `{ quantity }`: absolute quantity (`>= 1`); item must exist (`404 "Item não encontrado no carrinho"`); inactive product → `404 "Produto não encontrado"`; over stock → `409`.
+- `DELETE /cart/items/:productId`: removes item, `204`, or `404` if item/cart missing.
+- `DELETE /cart`: deletes the user's `Cart` (items cascade), `204`, or `404 "Carrinho não encontrado"` if none.
+- Cart does not store price snapshot; prices come from current `Product`. Hard-deleting a product removes its `CartItem` via cascade. `materialChoice`/engraving stay on `OrderItem` at checkout.
+- `src/middlewares/json.js` provides `requireJson` (applied to cart `POST`/`PATCH`).
+
 ## Structure
 
 - `src/server.js` — HTTP listener + graceful shutdown
-- `src/app.js` — Express app, CORS, cookie parser, JSON, `/health` and `/health/db` routes, `/auth`, `/catalog` and `/admin/products` routers; errors are JSON; `ZodError` maps to 400; 500 hides internal message
+- `src/app.js` — Express app, CORS, cookie parser, JSON, `/health` and `/health/db` routes, `/auth`, `/catalog`, `/cart` and `/admin/products` routers; errors are JSON; `ZodError` maps to 400; 500 hides internal message
 - `src/config/env.js` — env schema; `src/config/zod.js` — locale `pt-BR` do Zod (importe `z` dele para mensagens de validação em português)
 - `src/lib/` — Prisma client, Supabase client, storage helpers (`storagePathFromPublicUrl`), `password.js`, `tokens.js`, `cookies.js`, `http-error.js`
-- `src/middlewares/` — `validate.js` (`validateBody`, `validateQuery`, `validateParams`), `auth.js`, `origin.js`, `rate-limit.js`, `upload.js` (`requireMultipart`, `uploadImages` with multer)
+- `src/middlewares/` — `validate.js` (`validateBody`, `validateQuery`, `validateParams`), `auth.js`, `origin.js`, `rate-limit.js`, `upload.js` (`requireMultipart`, `uploadImages` with multer), `json.js` (`requireJson`)
 - `src/modules/auth/` — `auth.routes.js`, `auth.controller.js`, `auth.service.js`, `auth.schemas.js`
+- `src/modules/cart/` — `cart.routes.js`, `cart.controller.js`, `cart.service.js`, `cart.schemas.js`
 - `src/modules/catalog/` — `catalog.routes.js`, `catalog.controller.js`, `catalog.service.js`, `catalog.schemas.js`
 - `src/modules/products/` — `product.routes.js`, `product.controller.js`, `product.service.js`, `product-media.service.js`, `product.schemas.js`
-- `src/utils/` — `public-user.js`, `public-product.js` (`toPublicProduct` admin + `toCatalogProduct`), `slug.js`
-- `docs/auth-plan.md`, `docs/admin-products-plan.md`, `docs/tasks.md` — plans and checklist
+- `src/utils/` — `public-user.js`, `public-product.js` (`toPublicProduct` admin + `toCatalogProduct`), `public-cart.js` (`toPublicCart` + `cartInclude`), `slug.js`
+- `docs/auth-plan.md`, `docs/admin-products-plan.md`, `docs/cart-plan.md`, `docs/tasks.md` — plans and checklist
 - Existing tests: Vitest + Supertest in `tests/` (`tests/unit`, `tests/integration`, SQLite schema `prisma/schema.test.prisma`); do not create new tests (see Rules)
