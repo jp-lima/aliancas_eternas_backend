@@ -5,6 +5,7 @@ import { ZodError } from 'zod';
 import { env } from './config/env.js';
 import { prisma } from './lib/prisma.js';
 import { authRouter } from './modules/auth/auth.routes.js';
+import { catalogRouter } from './modules/catalog/catalog.routes.js';
 import { adminProductRouter } from './modules/products/product.routes.js';
 
 export const app = express();
@@ -27,6 +28,7 @@ app.get('/health/db', async (req, res) => {
 });
 
 app.use('/auth', authRouter);
+app.use('/catalog', catalogRouter);
 app.use('/admin/products', adminProductRouter);
 
 app.use((req, res) => {

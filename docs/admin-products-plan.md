@@ -547,7 +547,7 @@ AGENTS.md                          # documentar módulo/rotas admin e multer ap�
 
 ## 10. Fora de escopo (por enquanto)
 
-- Catálogo público (`GET /products`, `GET /products/:slug`) — próximo passo; `product.service`/`toPublicProduct` preparados para reuso.
+- Catálogo público: implementado em `/catalog` e `/catalog/:slug` (`src/modules/catalog`).
 - CRUD de cart/orders, webhook, job de pedidos.
 - Limpeza dos arquivos das mídias no Storage ao deletar produto (hard delete remove o produto/mídias no banco).
 - Mover mídia existente para outra posição sem reenviar o arquivo; ordenação arbitrária (só o que está em 0–2).

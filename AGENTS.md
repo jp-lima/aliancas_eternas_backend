@@ -58,15 +58,23 @@ There is no linter or typecheck script.
 - List query: `page`, `limit` (1–100, default 20), `search` (name/slug/sku, insensitive), `material`, `occasion`, `active`; ordered by `createdAt desc`.
 - Product write schemas coerce multipart strings via helpers (`formNumber`, `formInt`, `formBoolean` strict `"true"/"false"`, `formArray` for `occasion`, JSON-array parsing for `positions`/`removePositions`), and `parseMediaRequest` validates `files × positions × removePositions` before service.
 
+## Catalog
+
+- Public routes (no auth, no cookies, no Origin requirement): `GET /catalog` (list active products) and `GET /catalog/:slug` (active product detail).
+- List query: `page`, `limit` (1–100, default 20), `search` (name/description, case-insensitive, requires Postgres `mode: 'insensitive'`), `material`, `occasion`; only `active: true`; ordered by `createdAt desc`.
+- Responses: `{ data, meta }` for list and `{ product }` for detail; catalog shape (`toCatalogProduct`) excludes internal `sku` and `active`; `price`/`size`/`weight` are fixed 2-decimal strings; `media` ordered by `position`.
+- Inactive or nonexistent product detail → `404 "Produto não encontrado"`; invalid slug → `400` (Zod).
+
 ## Structure
 
 - `src/server.js` — HTTP listener + graceful shutdown
-- `src/app.js` — Express app, CORS, cookie parser, JSON, `/health` and `/health/db` routes, `/auth` and `/admin/products` routers; errors are JSON; `ZodError` maps to 400; 500 hides internal message
+- `src/app.js` — Express app, CORS, cookie parser, JSON, `/health` and `/health/db` routes, `/auth`, `/catalog` and `/admin/products` routers; errors are JSON; `ZodError` maps to 400; 500 hides internal message
 - `src/config/env.js` — env schema; `src/config/zod.js` — locale `pt-BR` do Zod (importe `z` dele para mensagens de validação em português)
 - `src/lib/` — Prisma client, Supabase client, storage helpers (`storagePathFromPublicUrl`), `password.js`, `tokens.js`, `cookies.js`, `http-error.js`
 - `src/middlewares/` — `validate.js` (`validateBody`, `validateQuery`, `validateParams`), `auth.js`, `origin.js`, `rate-limit.js`, `upload.js` (`requireMultipart`, `uploadImages` with multer)
 - `src/modules/auth/` — `auth.routes.js`, `auth.controller.js`, `auth.service.js`, `auth.schemas.js`
+- `src/modules/catalog/` — `catalog.routes.js`, `catalog.controller.js`, `catalog.service.js`, `catalog.schemas.js`
 - `src/modules/products/` — `product.routes.js`, `product.controller.js`, `product.service.js`, `product-media.service.js`, `product.schemas.js`
-- `src/utils/` — `public-user.js`, `public-product.js`, `slug.js`
+- `src/utils/` — `public-user.js`, `public-product.js` (`toPublicProduct` admin + `toCatalogProduct`), `slug.js`
 - `docs/auth-plan.md`, `docs/admin-products-plan.md`, `docs/tasks.md` — plans and checklist
 - Existing tests: Vitest + Supertest in `tests/` (`tests/unit`, `tests/integration`, SQLite schema `prisma/schema.test.prisma`); do not create new tests (see Rules)
