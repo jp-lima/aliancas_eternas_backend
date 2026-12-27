@@ -33,6 +33,12 @@ enum Material {
   ACO_INOXIDAVEL
 }
 
+enum SizeType {
+  FEMININO
+  MASCULINO
+  UNICO
+}
+
 enum OrderStatus {
   PEDIDO
   N_PAGO
@@ -87,14 +93,13 @@ model Product {
   price              Decimal    @map("preco") @db.Decimal(10, 2)
   material           Material
   occasion           Occasion[]
-  size               Decimal    @db.Decimal(5, 2)
-  stock              Int        @default(0)
-  weight             Decimal    @db.Decimal(10, 2)
+  pair               Boolean    @default(false)
   engravingAvailable Boolean    @default(false) @map("engraving_available")
   active             Boolean    @default(true)
   createdAt          DateTime   @default(now()) @map("created_at")
   updatedAt          DateTime   @updatedAt @map("updated_at")
 
+  sizes      ProductSize[]
   media      ProductMedia[]
   orderItems OrderItem[]
   cartItems  CartItem[]
@@ -102,6 +107,22 @@ model Product {
   @@index([material])
   @@index([active])
   @@map("products")
+}
+
+model ProductSize {
+  id        String   @id @default(uuid())
+  productId String   @map("product_id")
+  type      SizeType @default(UNICO)
+  size      Decimal  @db.Decimal(5, 2)
+  stock     Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, type, size])
+  @@index([productId])
+  @@map("product_sizes")
 }
 
 model Order {

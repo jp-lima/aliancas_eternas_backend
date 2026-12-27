@@ -1,9 +1,19 @@
 export const productInclude = {
+  sizes: { orderBy: { size: 'asc' } },
   media: { orderBy: [{ position: 'asc' }, { createdAt: 'asc' }] },
 };
 
 function formatDecimal(value) {
   return typeof value?.toFixed === 'function' ? value.toFixed(2) : Number(value).toFixed(2);
+}
+
+function serializeSizes(sizes = []) {
+  return sizes.map((item) => ({
+    id: item.id,
+    type: item.type,
+    size: formatDecimal(item.size),
+    stock: item.stock,
+  }));
 }
 
 function serializeMedia(media = []) {
@@ -25,11 +35,10 @@ export function toPublicProduct(product) {
     price: formatDecimal(product.price),
     material: product.material,
     occasion: product.occasion,
-    size: formatDecimal(product.size),
-    stock: product.stock,
-    weight: formatDecimal(product.weight),
+    pair: Boolean(product.pair),
     engravingAvailable: product.engravingAvailable,
     active: product.active,
+    sizes: serializeSizes(product.sizes),
     media: serializeMedia(product.media),
     createdAt: product.createdAt,
     updatedAt: product.updatedAt,
@@ -45,10 +54,9 @@ export function toCatalogProduct(product) {
     price: formatDecimal(product.price),
     material: product.material,
     occasion: product.occasion,
-    size: formatDecimal(product.size),
-    stock: product.stock,
-    weight: formatDecimal(product.weight),
+    pair: Boolean(product.pair),
     engravingAvailable: product.engravingAvailable,
+    sizes: serializeSizes(product.sizes),
     media: serializeMedia(product.media),
     createdAt: product.createdAt,
     updatedAt: product.updatedAt,

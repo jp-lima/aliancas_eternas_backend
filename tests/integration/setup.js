@@ -16,6 +16,7 @@ beforeEach(async () => {
   await prisma.cartItem.deleteMany();
   await prisma.cart.deleteMany();
   await prisma.productMedia.deleteMany();
+  await prisma.productSize.deleteMany();
   await prisma.product.deleteMany();
   await prisma.refreshToken.deleteMany();
   await prisma.user.deleteMany();

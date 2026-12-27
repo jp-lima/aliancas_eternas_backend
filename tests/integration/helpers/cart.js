@@ -20,9 +20,9 @@ export async function createProductFixture({
   occasion = ['CASAMENTO', 'NOIVADO'],
   size = 18,
   stock = 10,
-  weight = 4.5,
   engravingAvailable = false,
   active = true,
+  pair = false,
   media = [],
 } = {}) {
   return prisma.product.create({
@@ -34,11 +34,12 @@ export async function createProductFixture({
       price,
       material,
       occasion,
-      size,
-      stock,
-      weight,
+      pair,
       engravingAvailable,
       active,
+      sizes: {
+        create: [{ type: 'UNICO', size, stock }],
+      },
       media: media.length
         ? {
             create: media.map(({ position, imageUrl }) => ({

@@ -15,6 +15,8 @@ export const occasionSchema = z.enum([
   'BODAS',
 ]);
 
+export const sizeTypeSchema = z.enum(['FEMININO', 'MASCULINO', 'UNICO']);
+
 export const slugSchema = z
   .string()
   .trim()
@@ -89,6 +91,15 @@ function arrayField(itemSchema, { min, max, uniqueMessage } = {}) {
   return z.preprocess(toFormArray, arraySchema);
 }
 
+function parseJsonArray(value) {
+  if (typeof value !== 'string') return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
+}
+
 function jsonArrayField(itemSchema, { max, uniqueMessage } = {}) {
   let arraySchema = z.array(itemSchema);
   if (max !== undefined) arraySchema = arraySchema.max(max);
@@ -99,15 +110,37 @@ function jsonArrayField(itemSchema, { max, uniqueMessage } = {}) {
     );
   }
 
-  return z.preprocess((value) => {
-    if (typeof value !== 'string') return value;
-    try {
-      return JSON.parse(value);
-    } catch {
-      return value;
-    }
-  }, arraySchema);
+  return z.preprocess(parseJsonArray, arraySchema);
 }
+
+const productSizeOptionSchema = z.object({
+  type: sizeTypeSchema,
+  size: numberField(z.number().finite().positive().max(999.99)),
+  stock: intField(z.number().int().min(0)),
+});
+
+const sizesArraySchema = z
+  .array(productSizeOptionSchema)
+  .min(1, 'Informe ao menos uma medida')
+  .superRefine((values, ctx) => {
+    const seen = new Set();
+
+    values.forEach((value, index) => {
+      const key = `${value.type}:${Number(value.size).toFixed(2)}`;
+
+      if (seen.has(key)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [index, 'size'],
+          message: 'Medida duplicada',
+        });
+      }
+
+      seen.add(key);
+    });
+  });
+
+const sizesField = z.preprocess(parseJsonArray, sizesArraySchema);
 
 function skuField() {
   return z.preprocess(toNullableSku, z.string().min(1).max(100).nullable());
@@ -135,9 +168,6 @@ const baseProductFields = {
     max: 5,
     uniqueMessage: 'Ocasiões duplicadas',
   }),
-  size: numberField(z.number().finite().positive().max(999.99)),
-  stock: intField(z.number().int().min(0)),
-  weight: numberField(z.number().finite().positive().max(99999999.99)),
   engravingAvailable: booleanField(),
 };
 
@@ -149,10 +179,9 @@ export const createProductSchema = z.object({
   price: baseProductFields.price,
   material: baseProductFields.material,
   occasion: baseProductFields.occasion,
-  size: baseProductFields.size,
-  stock: baseProductFields.stock.default(0),
-  weight: baseProductFields.weight,
+  pair: booleanField().default(false),
   engravingAvailable: baseProductFields.engravingAvailable.default(false),
+  sizes: sizesField,
   positions: positionsField,
 });
 
@@ -165,11 +194,10 @@ export const updateProductSchema = z
     price: baseProductFields.price.optional(),
     material: baseProductFields.material.optional(),
     occasion: baseProductFields.occasion.optional(),
-    size: baseProductFields.size.optional(),
-    stock: baseProductFields.stock.optional(),
-    weight: baseProductFields.weight.optional(),
+    pair: booleanField().optional(),
     engravingAvailable: baseProductFields.engravingAvailable.optional(),
     active: booleanField().optional(),
+    sizes: sizesField.optional(),
     positions: positionsField,
     removePositions: removePositionsField,
   })

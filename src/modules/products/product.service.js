@@ -44,6 +44,40 @@ function buildSlugWithAttempt(base, attempt) {
   return `${base.slice(0, 180 - suffix.length)}${suffix}`;
 }
 
+function buildSizeRows(sizes = []) {
+  return sizes.map((item) => ({
+    type: item.type,
+    size: formatDecimalInput(item.size),
+    stock: item.stock,
+  }));
+}
+
+function sizeRowKey(row) {
+  return `${row.type}:${formatDecimalInput(row.size)}`;
+}
+
+function validateSizesForPair(pair, sizes = []) {
+  if (!pair) {
+    if (sizes.some((item) => item.type !== 'UNICO')) {
+      throw new HttpError(400, 'Produto solitário aceita apenas medidas do tipo UNICO');
+    }
+    return;
+  }
+
+  if (sizes.some((item) => item.type === 'UNICO')) {
+    throw new HttpError(400, 'Produto par aceita apenas medidas FEMININO e MASCULINO');
+  }
+
+  const types = new Set(sizes.map((item) => item.type));
+
+  if (!types.has('FEMININO') || !types.has('MASCULINO')) {
+    throw new HttpError(
+      400,
+      'Produto par exige ao menos uma medida FEMININO e uma MASCULINO',
+    );
+  }
+}
+
 function buildCreateData(input, productId, slug, mediaCreate) {
   return {
     id: productId,
@@ -54,16 +88,15 @@ function buildCreateData(input, productId, slug, mediaCreate) {
     price: formatDecimalInput(input.price),
     material: input.material,
     occasion: input.occasion,
-    size: formatDecimalInput(input.size),
-    stock: input.stock ?? 0,
-    weight: formatDecimalInput(input.weight),
+    pair: input.pair ?? false,
     engravingAvailable: input.engravingAvailable ?? false,
+    sizes: { create: buildSizeRows(input.sizes) },
     ...(mediaCreate.length > 0 ? { media: { create: mediaCreate } } : {}),
   };
 }
 
 function buildUpdateData(input) {
-  const { positions, removePositions, ...fields } = input;
+  const { positions, removePositions, sizes, ...fields } = input;
   const data = {};
 
   if (fields.name !== undefined) data.name = fields.name;
@@ -73,15 +106,53 @@ function buildUpdateData(input) {
   if (fields.price !== undefined) data.price = formatDecimalInput(fields.price);
   if (fields.material !== undefined) data.material = fields.material;
   if (fields.occasion !== undefined) data.occasion = fields.occasion;
-  if (fields.size !== undefined) data.size = formatDecimalInput(fields.size);
-  if (fields.stock !== undefined) data.stock = fields.stock;
-  if (fields.weight !== undefined)
-    data.weight = formatDecimalInput(fields.weight);
+  if (fields.pair !== undefined) data.pair = fields.pair;
   if (fields.engravingAvailable !== undefined)
     data.engravingAvailable = fields.engravingAvailable;
   if (fields.active !== undefined) data.active = fields.active;
 
   return data;
+}
+
+async function syncProductSizes(tx, productId, sizes) {
+  const desiredRows = buildSizeRows(sizes);
+  const existingRows = await tx.productSize.findMany({
+    where: { productId },
+    select: { id: true, type: true, size: true },
+  });
+
+  const existingByKey = new Map(
+    existingRows.map((row) => [sizeRowKey(row), row]),
+  );
+  const desiredKeys = new Set(desiredRows.map(sizeRowKey));
+
+  for (const row of desiredRows) {
+    const existing = existingByKey.get(sizeRowKey(row));
+
+    if (existing) {
+      await tx.productSize.update({
+        where: { id: existing.id },
+        data: { stock: row.stock },
+      });
+    } else {
+      await tx.productSize.create({
+        data: {
+          productId,
+          type: row.type,
+          size: row.size,
+          stock: row.stock,
+        },
+      });
+    }
+  }
+
+  const idsToDelete = existingRows
+    .filter((row) => !desiredKeys.has(sizeRowKey(row)))
+    .map((row) => row.id);
+
+  if (idsToDelete.length > 0) {
+    await tx.productSize.deleteMany({ where: { id: { in: idsToDelete } } });
+  }
 }
 
 export async function listProducts({
@@ -153,6 +224,9 @@ export async function createProduct(
     );
   }
 
+  const pair = input.pair ?? false;
+  validateSizesForPair(pair, input.sizes);
+
   const productId = randomUUID();
   const uploaded = await uploadProductFiles(productId, files);
   const uploadedPaths = uploaded.map((item) => item.path);
@@ -206,7 +280,11 @@ export async function updateProduct(
 
   const existing = await prisma.product.findUnique({
     where: { id },
-    select: { id: true },
+    select: {
+      id: true,
+      pair: true,
+      sizes: { select: { type: true, size: true } },
+    },
   });
 
   if (!existing) {
@@ -222,6 +300,14 @@ export async function updateProduct(
     if (slugTaken) {
       throw new HttpError(409, "Slug já está em uso");
     }
+  }
+
+  const effectivePair = input.pair !== undefined ? input.pair : existing.pair;
+
+  if (input.sizes !== undefined) {
+    validateSizesForPair(effectivePair, input.sizes);
+  } else if (input.pair !== undefined) {
+    validateSizesForPair(effectivePair, existing.sizes);
   }
 
   const uploaded = await uploadProductFiles(id, files);
@@ -247,6 +333,10 @@ export async function updateProduct(
           }
           throw err;
         }
+      }
+
+      if (input.sizes !== undefined) {
+        await syncProductSizes(tx, id, input.sizes);
       }
 
       for (const newMedia of newMediaItems) {
@@ -315,6 +405,9 @@ export async function updateProduct(
     });
   } catch (err) {
     await deleteUploadedPaths(uploadedPaths);
+    if (isUniqueConstraintError(err)) {
+      throw new HttpError(409, "Medida já cadastrada");
+    }
     throw err;
   }
 
