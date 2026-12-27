@@ -13,5 +13,9 @@ process.env.REFRESH_TOKEN_TTL_DAYS = '30';
 process.env.SUPABASE_CONNECTION_STRING = 'postgresql://test:test@localhost:5432/unused';
 process.env.SUPABASE_URL = 'http://localhost:54321';
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-role-key';
+process.env.MERCADO_PAGO_ACCESS_TOKEN = 'TEST-mercado-pago-access-token';
+process.env.MERCADO_PAGO_WEBHOOK_SECRET = 'test-mercado-pago-webhook-secret';
+process.env.BACKEND_PUBLIC_URL = 'http://localhost:3000';
+process.env.ORDER_TIMEOUT_JOB_SCHEDULE = '*/10 * * * *';
 
 delete process.env.COOKIE_DOMAIN;

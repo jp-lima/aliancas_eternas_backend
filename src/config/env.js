@@ -13,6 +13,10 @@ const envSchema = z.object({
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
   FRONTEND_URL: z.url(),
   COOKIE_DOMAIN: z.string().min(1).optional(),
+  MERCADO_PAGO_ACCESS_TOKEN: z.string().min(1),
+  MERCADO_PAGO_WEBHOOK_SECRET: z.string().min(1),
+  BACKEND_PUBLIC_URL: z.url(),
+  ORDER_TIMEOUT_JOB_SCHEDULE: z.string().min(1).default('*/10 * * * *'),
 });
 
 const parsed = envSchema.safeParse(process.env);

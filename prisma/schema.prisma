@@ -40,6 +40,7 @@ enum OrderStatus {
   ENVIADO
   ENTREGUE
   CANCELADO
+  REEMBOLSADO
 }
 
 model User {
@@ -104,25 +105,29 @@ model Product {
 }
 
 model Order {
-  id            String      @id @default(uuid())
-  userId        String      @map("user_id")
-  totalPrice    Decimal     @map("total_price") @db.Decimal(10, 2)
-  status        OrderStatus @default(PEDIDO)
-  paymentMethod String      @map("payment_method")
-  paidAt        DateTime?   @map("paid_at")
-  address       String
-  city          String
-  state         String
-  zipCode       String      @map("zip_code")
-  complement    String?
-  createdAt     DateTime    @default(now()) @map("created_at")
-  updatedAt     DateTime    @updatedAt @map("updated_at")
+  id                      String      @id @default(uuid())
+  userId                  String      @map("user_id")
+  totalPrice              Decimal     @map("total_price") @db.Decimal(10, 2)
+  shippingPrice           Decimal     @default(0) @map("shipping_price") @db.Decimal(10, 2)
+  status                  OrderStatus @default(PEDIDO)
+  paymentMethod           String      @map("payment_method")
+  paidAt                  DateTime?   @map("paid_at")
+  mercadoPagoPreferenceId String?     @map("mercado_pago_preference_id")
+  mercadoPagoPaymentId    String?     @map("mercado_pago_payment_id")
+  address                 String
+  city                    String
+  state                   String
+  zipCode                 String      @map("zip_code")
+  complement              String?
+  createdAt               DateTime    @default(now()) @map("created_at")
+  updatedAt               DateTime    @updatedAt @map("updated_at")
 
   user  User        @relation(fields: [userId], references: [id], onDelete: Restrict)
   items OrderItem[]
 
   @@index([userId])
   @@index([status])
+  @@index([status, createdAt])
   @@map("orders")
 }
 

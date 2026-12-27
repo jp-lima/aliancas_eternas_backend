@@ -35,7 +35,7 @@ There is no linter or typecheck script.
 ## Environment
 
 - All env vars are validated at startup by Zod in `src/config/env.js`; the app exits if any required var is missing. Copy `.env.example` to `.env`.
-- Required: `SUPABASE_CONNECTION_STRING`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `JWT_ACCESS_SECRET` (min 32 chars), `FRONTEND_URL` (frontend origin for CORS + Origin check); optional/defaulted: `SUPABASE_STORAGE_BUCKET` (`storage`), `PORT` (`3000`), `NODE_ENV` (`development`), `ACCESS_TOKEN_TTL_MINUTES` (`15`), `REFRESH_TOKEN_TTL_DAYS` (`30`), `COOKIE_DOMAIN` (unset in localhost).
+- Required: `SUPABASE_CONNECTION_STRING`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `JWT_ACCESS_SECRET` (min 32 chars), `FRONTEND_URL` (frontend origin for CORS + Origin check), `MERCADO_PAGO_ACCESS_TOKEN`, `MERCADO_PAGO_WEBHOOK_SECRET`, `BACKEND_PUBLIC_URL` (public API URL used in `notification_url`); optional/defaulted: `SUPABASE_STORAGE_BUCKET` (`storage`), `PORT` (`3000`), `NODE_ENV` (`development`), `ACCESS_TOKEN_TTL_MINUTES` (`15`), `REFRESH_TOKEN_TTL_DAYS` (`30`), `COOKIE_DOMAIN` (unset in localhost), `ORDER_TIMEOUT_JOB_SCHEDULE` (`*/10 * * * *`).
 - `src/lib/supabase.js` uses the service-role key server-side; never expose it to clients. Supabase Storage helpers are in `src/lib/storage.js`.
 
 ## Auth
@@ -76,17 +76,31 @@ There is no linter or typecheck script.
 - Cart does not store price snapshot; prices come from current `Product`. Hard-deleting a product removes its `CartItem` via cascade. `materialChoice`/engraving stay on `OrderItem` at checkout.
 - `src/middlewares/json.js` provides `requireJson` (applied to cart `POST`/`PATCH`).
 
+## Orders / Checkout / Mercado Pago
+
+- Status flow: `OrderStatus` has `PEDIDO`, `N_PAGO`, `PAGO`, `ENVIADO`, `ENTREGUE`, `CANCELADO`, `REEMBOLSADO`. Stock classes: reserved = `PEDIDO`/`PAGO`/`ENVIADO`/`ENTREGUE` (already debited); released = `N_PAGO`/`CANCELADO`/`REEMBOLSADO` (already returned).
+- `Order` fields: `totalPrice` includes `shippingPrice`; `shippingPrice` default `0`; `mercadoPagoPreferenceId`/`mercadoPagoPaymentId`; `@@index([status, createdAt])`. `OrderItem` stores snapshot (`productName`, `unitPrice`, `quantity`, `materialChoice`, `engraving*`).
+- `POST /checkout` (user): `requireTrustedOrigin`, `requireAuth`, `requireJson`, JSON body validated by `checkoutSchema`; body items must match cart productIds exactly (set equality, no duplicates). Server computes price and shipping (`calculateShipping` mock returns `"20.00"`). Validates active product (`409 "Produto indisponível"`) and stock (`409 "Estoque insuficiente"`), creates MP Checkout Pro preference (with `order.id` as external reference) before the transaction, then in one transaction debits stock conditionally, creates `Order` + `OrderItem`s, saves `mercadoPagoPreferenceId` and deletes the user's `Cart`. Response `201 { order, initPoint }`. MP failure → `502` with cart/stock unchanged.
+- `GET /orders`, `GET /orders/:id` (user): only own orders; `404` for other user's/nonexistent order; query `page`, `limit`, `status`; `createdAt desc`; public order shape excludes user/internal MP ids; decimals are 2-place strings.
+- `GET /admin/orders`, `GET /admin/orders/:id`, `PATCH /admin/orders/:id/status` (admin): router uses `requireTrustedOrigin`, `requireAuth`, `requireRole('ADMIN')`; list filters `page`, `limit`, `status`, `userId`, `createdFrom`/`createdTo` (`YYYY-MM-DD`); admin order includes `user { id, name, email }`. `PATCH` requires JSON, accepts any `OrderStatus`; same status is no-op; stock is adjusted by status class in a conditional transaction; admin may force negative stock. Missing order → `404`.
+- `POST /webhooks/mercado-pago` (public, no auth/Origin/requireJson): validates `x-signature` via `validateWebhookSignature` (`WebhookSignatureValidator`, secret `MERCADO_PAGO_WEBHOOK_SECRET`, `dataId = query['data.id'] ?? body.data.id`); invalid → `401`. Ignores non-`payment` types (`200`). Fetches real payment via `getPayment` (never trusts body status; MP lookup error → `500`). Saves `mercadoPagoPaymentId`; transitions: `approved` → `PAGO` (set `paidAt` if null and `paymentMethod` from MP, allowed from `PEDIDO`/`N_PAGO`, idempotent in `PAGO`), `cancelled` → `CANCELADO`, `refunded`/`charged_back` → `REEMBOLSADO` (from `PAGO`/`ENVIADO`/`ENTREGUE`), `pending`/`in_process`/`authorized`/`in_mediation`/`rejected` unchanged. Unknown order / missing `external_reference` → `200`; transitions are idempotent and adjust stock only on status class change.
+- `mercado-pago.service.js` is the only external MP boundary (`createPreference`, `getPayment`, `validateWebhookSignature`); SDK client is lazy. Tests mock this module.
+- Timeout job (`src/jobs/order-timeout.job.js`): `runOrderTimeoutJob(now?)` scans `PEDIDO` orders with `createdAt < now - 1h`, moves each to `N_PAGO` (returns stock) via `changeOrderStatus(..., { allowedFrom: ['PEDIDO'] })`; `startOrderTimeoutJob`/`stopOrderTimeoutJob` use `node-cron` with `ORDER_TIMEOUT_JOB_SCHEDULE` and are wired in `src/server.js` startup/shutdown.
+
 ## Structure
 
-- `src/server.js` — HTTP listener + graceful shutdown
-- `src/app.js` — Express app, CORS, cookie parser, JSON, `/health` and `/health/db` routes, `/auth`, `/catalog`, `/cart` and `/admin/products` routers; errors are JSON; `ZodError` maps to 400; 500 hides internal message
+- `src/server.js` — HTTP listener + graceful shutdown + start/stop do job de expiração
+- `src/app.js` — Express app, CORS, cookie parser, JSON, `/health` and `/health/db` routes, `/auth`, `/catalog`, `/cart`, `/checkout`, `/orders`, `/admin/orders`, `/admin/products` and `/webhooks` routers; errors are JSON; `ZodError` maps to 400; 500 hides internal message
 - `src/config/env.js` — env schema; `src/config/zod.js` — locale `pt-BR` do Zod (importe `z` dele para mensagens de validação em português)
 - `src/lib/` — Prisma client, Supabase client, storage helpers (`storagePathFromPublicUrl`), `password.js`, `tokens.js`, `cookies.js`, `http-error.js`
 - `src/middlewares/` — `validate.js` (`validateBody`, `validateQuery`, `validateParams`), `auth.js`, `origin.js`, `rate-limit.js`, `upload.js` (`requireMultipart`, `uploadImages` with multer), `json.js` (`requireJson`)
 - `src/modules/auth/` — `auth.routes.js`, `auth.controller.js`, `auth.service.js`, `auth.schemas.js`
 - `src/modules/cart/` — `cart.routes.js`, `cart.controller.js`, `cart.service.js`, `cart.schemas.js`
 - `src/modules/catalog/` — `catalog.routes.js`, `catalog.controller.js`, `catalog.service.js`, `catalog.schemas.js`
+- `src/modules/orders/` — `order.routes.js` (`checkoutRouter` + `orderRouter`), `admin-order.routes.js`, `order.controller.js`, `admin-order.controller.js`, `order.service.js`, `order.schemas.js`, `mercado-pago.service.js`
+- `src/modules/webhooks/` — `webhook.routes.js`, `webhook.controller.js`
+- `src/jobs/` — `order-timeout.job.js`
 - `src/modules/products/` — `product.routes.js`, `product.controller.js`, `product.service.js`, `product-media.service.js`, `product.schemas.js`
-- `src/utils/` — `public-user.js`, `public-product.js` (`toPublicProduct` admin + `toCatalogProduct`), `public-cart.js` (`toPublicCart` + `cartInclude`), `slug.js`
-- `docs/auth-plan.md`, `docs/admin-products-plan.md`, `docs/cart-plan.md`, `docs/tasks.md` — plans and checklist
+- `src/utils/` — `public-user.js`, `public-product.js` (`toPublicProduct` admin + `toCatalogProduct`), `public-cart.js` (`toPublicCart` + `cartInclude`), `public-order.js` (`toPublicOrder` + `toAdminOrder`), `slug.js`
+- `docs/auth-plan.md`, `docs/admin-products-plan.md`, `docs/cart-plan.md`, `docs/checkout-plan.md`, `docs/checkout-implementation-plan.md`, `docs/tasks.md`, `docs/bugs/` — plans, checklist and bug notes
 - Existing tests: Vitest + Supertest in `tests/` (`tests/unit`, `tests/integration`, SQLite schema `prisma/schema.test.prisma`); do not create new tests (see Rules)

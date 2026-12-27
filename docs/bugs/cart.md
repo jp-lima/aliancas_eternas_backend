@@ -25,10 +25,10 @@
 - **Impacto:** a proteção CSRF da aplicação (Origin/Referer em mutações de cookie-auth) está completamente desligada em todos os ambientes, inclusive produção; qualquer origem pode disparar mutações com os cookies do usuário.
 - **Causa observada:** alteração no middleware em commit de catálogo/produtos (`8f31645`), aparentemente para facilitar desenvolvimento local, sem restringir a `NODE_ENV` de teste/dev.
 - **Testes que falham antes da correção:** `CART-ORIGIN-002`; regressão em `AUTH-MW-005`, `AUTH-MW-006`, `AUTH-ORIGIN-001`, `AUTH-ORIGIN-002`, `AUTH-ORIGIN-004`, `AUTH-ORIGIN-006`.
-- **Status:** aberto (não corrigido por restrição de alterar apenas testes/planejamento).
+- **Status:** resolvido no ciclo de checkout — `src/middlewares/origin.js` voltou a responder `403 "Origem inválida"`.
 
 ---
 
 | Bug ID | Descrição | Testes que devem falhar antes da correção | Evidência (resultado obtido × esperado) | Status |
 | --- | --- | --- | --- | --- |
-| **BUG-CART-001** | `requireTrustedOrigin` não bloqueia mutações com Origin inválida/ausente | `CART-ORIGIN-002`; regressão em `AUTH-MW-005/006`, `AUTH-ORIGIN-001/002/004/006` | `CART-ORIGIN-002`: `200` × `403`; auth: `400/201/401/200` × `403` | Aberto |
+| **BUG-CART-001** | `requireTrustedOrigin` não bloqueia mutações com Origin inválida/ausente | `CART-ORIGIN-002`; regressão em `AUTH-MW-005/006`, `AUTH-ORIGIN-001/002/004/006` | `CART-ORIGIN-002`: `200` × `403`; auth: `400/201/401/200` × `403` | Resolvido |

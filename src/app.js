@@ -7,7 +7,10 @@ import { prisma } from './lib/prisma.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { cartRouter } from './modules/cart/cart.routes.js';
 import { catalogRouter } from './modules/catalog/catalog.routes.js';
+import { adminOrderRouter } from './modules/orders/admin-order.routes.js';
+import { checkoutRouter, orderRouter } from './modules/orders/order.routes.js';
 import { adminProductRouter } from './modules/products/product.routes.js';
+import { webhookRouter } from './modules/webhooks/webhook.routes.js';
 
 export const app = express();
 
@@ -31,7 +34,11 @@ app.get('/health/db', async (req, res) => {
 app.use('/auth', authRouter);
 app.use('/catalog', catalogRouter);
 app.use('/cart', cartRouter);
+app.use('/checkout', checkoutRouter);
+app.use('/orders', orderRouter);
+app.use('/admin/orders', adminOrderRouter);
 app.use('/admin/products', adminProductRouter);
+app.use('/webhooks', webhookRouter);
 
 app.use((req, res) => {
   res.status(404).json({ error: 'Não encontrado' });

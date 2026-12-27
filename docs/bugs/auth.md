@@ -28,7 +28,7 @@
 - **Causa observada:** `express.json()` ignora corpos não-JSON; não há middleware que valide `Content-Type` das mutações no router de auth. Em `register`/`login` o body fica ausente e o Zod retorna `400`; em `refresh`/`logout` o controller nem usa o body e a operação é concluída.
 - **Impacto:** a terceira camada da proteção CSRF descrita na spec (JSON apenas) não é aplicada; formulários HTML conseguem disparar `refresh`/`logout` com cookies do usuário (além de dependerem de SameSite/Origin).
 - **Testes que falham antes da correção:** `AUTH-REGISTER-009`, `AUTH-LOGIN-007`, `AUTH-REFRESH-010`, `AUTH-LOGOUT-006`.
-- **Status:** aberto (não corrigido neste ciclo — restrição de alterar apenas testes/planejamento).
+- **Status:** aberto (não corrigido neste ciclo — restrição de alterar apenas testes/planejamento; permanece conhecido após o ciclo de checkout).
 
 ### BUG-002 — `requireTrustedOrigin` desativado (regressão detectada nos testes de cart)
 
@@ -36,11 +36,11 @@
 - **Regra esperada:** `docs/auth-plan.md` §4/§6 — mutações com Origin inválida/ausente/Referer malformado devem retornar `403` sem efeitos; `GET`/`HEAD`/`OPTIONS` são isentos.
 - **Resultado obtido:** `src/middlewares/origin.js` tem o `403` comentado e chama `next()` sempre (`console.log("Origem invalida, mas ambiente dev")`). Mutações inválidas prosseguem.
 - **Testes que falham antes da correção:** `AUTH-MW-005`, `AUTH-MW-006`, `AUTH-ORIGIN-001`, `AUTH-ORIGIN-002`, `AUTH-ORIGIN-004`, `AUTH-ORIGIN-006`; também `CART-ORIGIN-002` (ver `docs/bugs/cart.md`, BUG-CART-001).
-- **Status:** aberto (não corrigido por restrição de alterar apenas testes/planejamento).
+- **Status:** resolvido no ciclo de checkout — `requireTrustedOrigin` voltou a retornar `403 "Origem inválida"` quando Origin/Referer são inválidos ou ausentes.
 
 ---
 
 | Bug ID | Descrição | Testes que devem falhar antes da correção | Evidência (resultado obtido × esperado) | Status |
 | --- | --- | --- | --- | --- |
 | **BUG-001** | Sem rejeição `415` para `Content-Type` não-JSON em mutações de auth | `AUTH-REGISTER-009`, `AUTH-LOGIN-007`, `AUTH-REFRESH-010`, `AUTH-LOGOUT-006` | register/login: `400` × `415`; refresh: `200` × `415`; logout: `204` × `415` | Aberto |
-| **BUG-002** | `requireTrustedOrigin` desativado: mutações não retornam `403` | `AUTH-MW-005/006`, `AUTH-ORIGIN-001/002/004/006`, `CART-ORIGIN-002` | Origin inválida/ausente: `400/201/401/200/204` × `403` | Aberto |
+| **BUG-002** | `requireTrustedOrigin` desativado: mutações não retornam `403` | `AUTH-MW-005/006`, `AUTH-ORIGIN-001/002/004/006`, `CART-ORIGIN-002` | Origin inválida/ausente: `400/201/401/200/204` × `403` | Resolvido |
