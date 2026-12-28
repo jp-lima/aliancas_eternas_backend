@@ -32,6 +32,13 @@ async function createOrderFor(session, overrides = {}) {
         productName: product.name,
         unitPrice: 100,
         quantity: 2,
+        sizes: [
+          {
+            productSizeId: product.sizes[0].id,
+            type: product.sizes[0].type,
+            size: product.sizes[0].size,
+          },
+        ],
       },
     ],
     ...overrides,
@@ -87,8 +94,8 @@ describe('GET /orders e GET /orders/:id', () => {
     expect(res.body.data.map((order) => order.id)).not.toContain(other.id);
     expect(res.body.data[0]).toMatchObject({
       status: 'PAGO',
-      totalPrice: '220.00',
-      shippingPrice: '20.00',
+      totalPrice: '200.00',
+      shippingPrice: '0.00',
     });
     expect(res.body.data[0]).not.toHaveProperty('user');
     expect(res.body.data[0].items).toHaveLength(1);
@@ -97,6 +104,7 @@ describe('GET /orders e GET /orders/:id', () => {
       productName: product.name,
       unitPrice: '100.00',
       quantity: 2,
+      sizes: [{ type: 'UNICO', size: '18.00' }],
     });
     expect(res.body.meta).toMatchObject({
       page: 1,
@@ -167,13 +175,16 @@ describe('GET /orders e GET /orders/:id', () => {
     expect(res.body.order).toMatchObject({
       id: order.id,
       status: 'PEDIDO',
-      totalPrice: '220.00',
-      shippingPrice: '20.00',
+      totalPrice: '200.00',
+      shippingPrice: '0.00',
       paymentMethod: 'MERCADO_PAGO',
       paidAt: null,
     });
     expect(res.body.order).not.toHaveProperty('user');
     expect(res.body.order.items).toHaveLength(1);
+    expect(res.body.order.items[0].sizes).toEqual([
+      { type: 'UNICO', size: '18.00' },
+    ]);
   });
 
   test('ORDERS-GET-002: UUID inválido retorna 400', async () => {

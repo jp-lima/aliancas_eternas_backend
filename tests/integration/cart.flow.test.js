@@ -1,5 +1,5 @@
 import {
-  cartAddItem,
+  cartAddProduct,
   cartClear,
   cartGet,
   cartPatchItem,
@@ -15,12 +15,17 @@ describe('Cart — fluxo completo e concorrência', () => {
     const productA = await createProductFixture({ price: 10, stock: 10 });
     const productB = await createProductFixture({ price: 20, stock: 10 });
 
-    expect(
-      (await cartAddItem(accessToken, { productId: productA.id, quantity: 2 })).status,
-    ).toBe(200);
-    expect(
-      (await cartAddItem(accessToken, { productId: productB.id, quantity: 1 })).status,
-    ).toBe(200);
+    const addA = await cartAddProduct(accessToken, productA, 2);
+    expect(addA.status).toBe(200);
+    const addB = await cartAddProduct(accessToken, productB, 1);
+    expect(addB.status).toBe(200);
+
+    const itemA = addA.body.cart.items.find(
+      (item) => item.productId === productA.id,
+    );
+    const itemB = addB.body.cart.items.find(
+      (item) => item.productId === productB.id,
+    );
 
     const get1 = await cartGet(accessToken);
     expect(get1.status).toBe(200);
@@ -28,12 +33,12 @@ describe('Cart — fluxo completo e concorrência', () => {
     expect(get1.body.cart.totalItems).toBe(3);
     expect(get1.body.cart.totalPrice).toBe('40.00');
 
-    const patch = await cartPatchItem(accessToken, productA.id, { quantity: 5 });
+    const patch = await cartPatchItem(accessToken, itemA.id, { quantity: 5 });
     expect(patch.status).toBe(200);
     expect(patch.body.cart.totalItems).toBe(6);
     expect(patch.body.cart.totalPrice).toBe('70.00');
 
-    expect((await cartRemoveItem(accessToken, productB.id)).status).toBe(204);
+    expect((await cartRemoveItem(accessToken, itemB.id)).status).toBe(204);
 
     const get2 = await cartGet(accessToken);
     expect(get2.status).toBe(200);
@@ -59,8 +64,8 @@ describe('Cart — fluxo completo e concorrência', () => {
     const productB = await createProductFixture({ stock: 10 });
 
     const [first, second] = await Promise.all([
-      cartAddItem(accessToken, { productId: productA.id, quantity: 1 }),
-      cartAddItem(accessToken, { productId: productB.id, quantity: 1 }),
+      cartAddProduct(accessToken, productA, 1),
+      cartAddProduct(accessToken, productB, 1),
     ]);
 
     expect(first.status).toBe(200);

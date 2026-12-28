@@ -28,7 +28,7 @@ async function createAdminSession() {
 async function createOrderFor(session, { product, items, ...overrides } = {}) {
   const resolvedProduct =
     product ?? (await createProductFixture({ price: 100, stock: 10 }));
-  const resolvedItems = items ?? [
+  const rawItems = items ?? [
     {
       productId: resolvedProduct.id,
       productName: resolvedProduct.name,
@@ -36,12 +36,43 @@ async function createOrderFor(session, { product, items, ...overrides } = {}) {
       quantity: 2,
     },
   ];
+  const resolvedItems = await Promise.all(
+    rawItems.map(async (item) => {
+      if (item.sizes) return item;
+
+      const productSize = resolvedProduct.id === item.productId
+        ? resolvedProduct.sizes[0]
+        : await prisma.productSize.findFirst({
+            where: { productId: item.productId },
+            orderBy: { size: 'asc' },
+          });
+
+      return {
+        ...item,
+        sizes: productSize
+          ? [
+              {
+                productSizeId: productSize.id,
+                type: productSize.type,
+                size: productSize.size,
+              },
+            ]
+          : undefined,
+      };
+    }),
+  );
 
   return createOrderFixture({
     userId: session.user.id,
     items: resolvedItems,
     ...overrides,
   });
+}
+
+async function sizeStock(product) {
+  return prisma.productSize
+    .findUnique({ where: { id: product.sizes[0].id } })
+    .then((size) => size.stock);
 }
 
 describe('Admin orders', () => {
@@ -67,8 +98,9 @@ describe('Admin orders', () => {
     expect(res.body.data.map((order) => order.id)).toEqual([second.id, first.id]);
     expect(res.body.data[0]).toMatchObject({
       status: 'PAGO',
-      totalPrice: '220.00',
-      shippingPrice: '20.00',
+      totalPrice: '200.00',
+      shippingPrice: '0.00',
+      items: [{ sizes: [{ type: 'UNICO', size: '18.00' }] }],
     });
     expect(res.body.data[0].user).toEqual({
       id: userB.user.id,
@@ -199,8 +231,8 @@ describe('Admin orders', () => {
     expect(res.body.order).toMatchObject({
       id: order.id,
       status: 'PEDIDO',
-      totalPrice: '220.00',
-      shippingPrice: '20.00',
+      totalPrice: '200.00',
+      shippingPrice: '0.00',
     });
     expect(res.body.order.user).toEqual({
       id: user.user.id,
@@ -243,7 +275,7 @@ describe('Admin orders', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.order.status).toBe('PAGO');
-    expect(await prisma.product.findUnique({ where: { id: product.id } }).then((p) => p.stock)).toBe(10);
+    expect(await sizeStock(product)).toBe(10);
   });
 
   test('ADMIN-ORDER-STATUS-002: reservado → devolvido (PEDIDO → CANCELADO) devolve estoque dos itens', async () => {
@@ -275,8 +307,8 @@ describe('Admin orders', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.order.status).toBe('CANCELADO');
-    expect((await prisma.product.findUnique({ where: { id: firstProduct.id } })).stock).toBe(7);
-    expect((await prisma.product.findUnique({ where: { id: secondProduct.id } })).stock).toBe(5);
+    expect(await sizeStock(firstProduct)).toBe(7);
+    expect(await sizeStock(secondProduct)).toBe(5);
   });
 
   test('ADMIN-ORDER-STATUS-003: devolvido → reservado (N_PAGO → PEDIDO) debita estoque e permite negativo', async () => {
@@ -301,7 +333,7 @@ describe('Admin orders', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.order.status).toBe('PEDIDO');
-    expect((await prisma.product.findUnique({ where: { id: product.id } })).stock).toBe(-2);
+    expect(await sizeStock(product)).toBe(-2);
   });
 
   test('ADMIN-ORDER-STATUS-004: transição para o mesmo status é no-op e 200', async () => {
@@ -316,7 +348,7 @@ describe('Admin orders', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.order.status).toBe('ENVIADO');
-    expect((await prisma.product.findUnique({ where: { id: product.id } })).stock).toBe(5);
+    expect(await sizeStock(product)).toBe(5);
   });
 
   test('ADMIN-ORDER-STATUS-005: status inválido, UUID inválido e pedido inexistente', async () => {
@@ -356,7 +388,7 @@ describe('Admin orders', () => {
     expect(res.status).toBe(415);
     const stored = await prisma.order.findUnique({ where: { id: order.id } });
     expect(stored.status).toBe('PEDIDO');
-    expect((await prisma.product.findUnique({ where: { id: product.id } })).stock).toBe(5);
+    expect(await sizeStock(product)).toBe(5);
   });
 
   test('ADMIN-ORDER-STATUS-007: USER e anônimo não podem alterar status', async () => {

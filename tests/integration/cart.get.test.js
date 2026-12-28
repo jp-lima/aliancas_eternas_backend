@@ -1,5 +1,6 @@
 import {
   cartAddItem,
+  cartAddProduct,
   cartGet,
   cartRemoveItem,
   createProductFixture,
@@ -57,11 +58,17 @@ describe('GET /cart', () => {
               productId: firstProduct.id,
               quantity: 2,
               createdAt: new Date('2026-12-26T12:00:00.000Z'),
+              sizes: {
+                create: [{ productSizeId: firstProduct.sizes[0].id }],
+              },
             },
             {
               productId: secondProduct.id,
               quantity: 1,
               createdAt: new Date('2026-12-26T12:01:00.000Z'),
+              sizes: {
+                create: [{ productSizeId: secondProduct.sizes[0].id }],
+              },
             },
           ],
         },
@@ -101,11 +108,28 @@ describe('GET /cart', () => {
       price: '299.90',
       material: 'PRATA',
       occasion: ['CASAMENTO'],
-      size: '18.00',
-      stock: 10,
-      weight: '4.50',
+      pair: false,
+      sizes: [
+        {
+          id: firstProduct.sizes[0].id,
+          type: 'UNICO',
+          size: '18.00',
+          stock: 10,
+        },
+      ],
       engravingAvailable: false,
     });
+    expect(first.product).not.toHaveProperty('size');
+    expect(first.product).not.toHaveProperty('stock');
+    expect(first.product).not.toHaveProperty('weight');
+    expect(first.sizes).toEqual([
+      {
+        id: firstProduct.sizes[0].id,
+        type: 'UNICO',
+        size: '18.00',
+        stock: 10,
+      },
+    ]);
     expect(first.product.media.map((m) => m.position)).toEqual([0, 2]);
     expect(first.product.media[0]).toMatchObject({
       position: 0,
@@ -153,10 +177,26 @@ describe('GET /cart', () => {
         userId: user.id,
         items: {
           create: [
-            { productId: availableProduct.id, quantity: 5 },
-            { productId: lowStockProduct.id, quantity: 6 },
-            { productId: inactiveProduct.id, quantity: 1 },
-            { productId: zeroStockProduct.id, quantity: 1 },
+            {
+              productId: availableProduct.id,
+              quantity: 5,
+              sizes: { create: [{ productSizeId: availableProduct.sizes[0].id }] },
+            },
+            {
+              productId: lowStockProduct.id,
+              quantity: 6,
+              sizes: { create: [{ productSizeId: lowStockProduct.sizes[0].id }] },
+            },
+            {
+              productId: inactiveProduct.id,
+              quantity: 1,
+              sizes: { create: [{ productSizeId: inactiveProduct.sizes[0].id }] },
+            },
+            {
+              productId: zeroStockProduct.id,
+              quantity: 1,
+              sizes: { create: [{ productSizeId: zeroStockProduct.sizes[0].id }] },
+            },
           ],
         },
       },
@@ -181,7 +221,7 @@ describe('GET /cart', () => {
     const { accessToken } = await createUserSession();
     const product = await createProductFixture({ price: 299.9, stock: 10 });
 
-    const addRes = await cartAddItem(accessToken, { productId: product.id, quantity: 2 });
+    const addRes = await cartAddProduct(accessToken, product, 2);
     expect(addRes.status).toBe(200);
 
     await prisma.product.update({
@@ -204,7 +244,7 @@ describe('GET /cart', () => {
     const { user, accessToken } = await createUserSession();
     const product = await createProductFixture({ price: 50, stock: 5 });
 
-    const addRes = await cartAddItem(accessToken, { productId: product.id, quantity: 2 });
+    const addRes = await cartAddProduct(accessToken, product, 2);
     expect(addRes.status).toBe(200);
     const cartId = addRes.body.cart.id;
 
@@ -227,11 +267,12 @@ describe('GET /cart', () => {
     const { accessToken } = await createUserSession();
     const product = await createProductFixture({ price: 10, stock: 5 });
 
-    const addRes = await cartAddItem(accessToken, { productId: product.id, quantity: 1 });
+    const addRes = await cartAddProduct(accessToken, product, 1);
     expect(addRes.status).toBe(200);
     const cartId = addRes.body.cart.id;
+    const itemId = addRes.body.cart.items[0].id;
 
-    const removeRes = await cartRemoveItem(accessToken, product.id);
+    const removeRes = await cartRemoveItem(accessToken, itemId);
     expect(removeRes.status).toBe(204);
 
     const res = await cartGet(accessToken);

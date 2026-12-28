@@ -4,6 +4,7 @@ import { app } from '../../src/app.js';
 import { createUserFixture } from './helpers/auth.js';
 import {
   cartAddItem,
+  cartAddProduct,
   cartGet,
   createProductFixture,
   createUserSession,
@@ -20,10 +21,7 @@ describe('POST /cart/items', () => {
       sku: 'SKU-1',
     });
 
-    const res = await cartAddItem(accessToken, {
-      productId: product.id,
-      quantity: 2,
-    });
+    const res = await cartAddProduct(accessToken, product, 2);
 
     expect(res.status).toBe(200);
     const { cart } = res.body;
@@ -59,26 +57,15 @@ describe('POST /cart/items', () => {
     const firstProduct = await createProductFixture({ price: 10, stock: 10 });
     const secondProduct = await createProductFixture({ price: 20, stock: 10 });
 
-    const firstRes = await cartAddItem(accessToken, {
-      productId: firstProduct.id,
-      quantity: 1,
-    });
+    const firstRes = await cartAddProduct(accessToken, firstProduct, 1);
     expect(firstRes.status).toBe(200);
 
     await prisma.cartItem.update({
-      where: {
-        cartId_productId: {
-          cartId: firstRes.body.cart.id,
-          productId: firstProduct.id,
-        },
-      },
+      where: { id: firstRes.body.cart.items[0].id },
       data: { createdAt: new Date('2020-01-01T00:00:00.000Z') },
     });
 
-    const secondRes = await cartAddItem(accessToken, {
-      productId: secondProduct.id,
-      quantity: 2,
-    });
+    const secondRes = await cartAddProduct(accessToken, secondProduct, 2);
 
     expect(secondRes.status).toBe(200);
     expect(secondRes.body.cart.items.map((item) => item.productId)).toEqual([
@@ -93,16 +80,10 @@ describe('POST /cart/items', () => {
     const { accessToken } = await createUserSession();
     const product = await createProductFixture({ price: 10, stock: 5 });
 
-    const firstRes = await cartAddItem(accessToken, {
-      productId: product.id,
-      quantity: 3,
-    });
+    const firstRes = await cartAddProduct(accessToken, product, 3);
     expect(firstRes.status).toBe(200);
 
-    const secondRes = await cartAddItem(accessToken, {
-      productId: product.id,
-      quantity: 2,
-    });
+    const secondRes = await cartAddProduct(accessToken, product, 2);
 
     expect(secondRes.status).toBe(200);
     expect(secondRes.body.cart.items).toHaveLength(1);
@@ -122,10 +103,7 @@ describe('POST /cart/items', () => {
     const { accessToken } = await createUserSession();
     const product = await createProductFixture({ stock: 2 });
 
-    const res = await cartAddItem(accessToken, {
-      productId: product.id,
-      quantity: 3,
-    });
+    const res = await cartAddProduct(accessToken, product, 3);
 
     expect(res.status).toBe(409);
     expect(await prisma.cartItem.count()).toBe(0);
@@ -135,16 +113,10 @@ describe('POST /cart/items', () => {
     const { accessToken } = await createUserSession();
     const product = await createProductFixture({ price: 10, stock: 5 });
 
-    const firstRes = await cartAddItem(accessToken, {
-      productId: product.id,
-      quantity: 4,
-    });
+    const firstRes = await cartAddProduct(accessToken, product, 4);
     expect(firstRes.status).toBe(200);
 
-    const overflowRes = await cartAddItem(accessToken, {
-      productId: product.id,
-      quantity: 2,
-    });
+    const overflowRes = await cartAddProduct(accessToken, product, 2);
 
     expect(overflowRes.status).toBe(409);
     const item = await prisma.cartItem.findFirst();
@@ -164,6 +136,7 @@ describe('POST /cart/items', () => {
 
     const res = await cartAddItem(accessToken, {
       productId: randomUUID(),
+      sizeId: randomUUID(),
       quantity: 1,
     });
 
@@ -175,10 +148,7 @@ describe('POST /cart/items', () => {
     const { accessToken } = await createUserSession();
     const product = await createProductFixture({ active: false, stock: 10 });
 
-    const res = await cartAddItem(accessToken, {
-      productId: product.id,
-      quantity: 1,
-    });
+    const res = await cartAddProduct(accessToken, product, 1);
 
     expect(res.status).toBe(404);
     expect(await prisma.cartItem.count()).toBe(0);
@@ -188,15 +158,18 @@ describe('POST /cart/items', () => {
     const { accessToken } = await createUserSession();
     const product = await createProductFixture({ stock: 10 });
 
+    const validSizeId = product.sizes[0].id;
     const invalidBodies = [
       {},
       { productId: product.id },
       { quantity: 1 },
-      { productId: 'nao-uuid', quantity: 1 },
-      { productId: product.id, quantity: 0 },
-      { productId: product.id, quantity: -1 },
-      { productId: product.id, quantity: 1.5 },
-      { productId: product.id, quantity: '2' },
+      { productId: product.id, quantity: 1 },
+      { productId: 'nao-uuid', sizeId: validSizeId, quantity: 1 },
+      { productId: product.id, sizeId: 'nao-uuid', quantity: 1 },
+      { productId: product.id, sizeId: validSizeId, quantity: 0 },
+      { productId: product.id, sizeId: validSizeId, quantity: -1 },
+      { productId: product.id, sizeId: validSizeId, quantity: 1.5 },
+      { productId: product.id, sizeId: validSizeId, quantity: '2' },
     ];
 
     for (const body of invalidBodies) {
@@ -237,6 +210,7 @@ describe('POST /cart/items', () => {
 
     const res = await cartAddItem(accessToken, {
       productId: product.id,
+      sizeId: product.sizes[0].id,
       quantity: 1,
       userId: otherUser.id,
       price: 0,
@@ -267,10 +241,7 @@ describe('POST /cart/items', () => {
     const { accessToken } = await createUserSession();
     const product = await createProductFixture({ price: 10, stock: 10 });
 
-    const firstRes = await cartAddItem(accessToken, {
-      productId: product.id,
-      quantity: 2,
-    });
+    const firstRes = await cartAddProduct(accessToken, product, 2);
     expect(firstRes.status).toBe(200);
 
     await prisma.product.update({
@@ -278,10 +249,7 @@ describe('POST /cart/items', () => {
       data: { active: false },
     });
 
-    const retryRes = await cartAddItem(accessToken, {
-      productId: product.id,
-      quantity: 1,
-    });
+    const retryRes = await cartAddProduct(accessToken, product, 1);
 
     expect(retryRes.status).toBe(404);
 
@@ -298,10 +266,7 @@ describe('POST /cart/items', () => {
     const { accessToken } = await createUserSession();
     const product = await createProductFixture({ stock: 0 });
 
-    const res = await cartAddItem(accessToken, {
-      productId: product.id,
-      quantity: 1,
-    });
+    const res = await cartAddProduct(accessToken, product, 1);
 
     expect(res.status).toBe(409);
     expect(await prisma.cartItem.count()).toBe(0);

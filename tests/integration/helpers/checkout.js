@@ -9,7 +9,7 @@ export async function createOrderFixture({
   userId,
   status = 'PEDIDO',
   paymentMethod = 'MERCADO_PAGO',
-  shippingPrice = 20,
+  shippingPrice = 0,
   totalPrice,
   paidAt = null,
   mercadoPagoPreferenceId = null,
@@ -67,12 +67,12 @@ export async function createOrderFixture({
         })),
       },
     },
-    include: { items: true },
+    include: { items: { include: { sizes: true } } },
   });
 }
 
-export function checkoutBody(productIds, overrides = {}) {
-  const ids = Array.isArray(productIds) ? productIds : [productIds];
+export function checkoutBody(cartItemIds, overrides = {}) {
+  const ids = Array.isArray(cartItemIds) ? cartItemIds : [cartItemIds];
 
   return {
     address: 'Rua das Flores, 123',
@@ -80,8 +80,8 @@ export function checkoutBody(productIds, overrides = {}) {
     state: 'SP',
     zipCode: '01001-000',
     complement: 'Apto 1',
-    items: ids.map((productId) => ({
-      productId,
+    items: ids.map((cartItemId) => ({
+      cartItemId,
       materialChoice: 'PRATA_925',
       engraving: false,
     })),

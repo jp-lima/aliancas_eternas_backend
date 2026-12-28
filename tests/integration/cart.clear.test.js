@@ -1,7 +1,7 @@
 import request from 'supertest';
 import { app } from '../../src/app.js';
 import {
-  cartAddItem,
+  cartAddProduct,
   cartClear,
   cartGet,
   createProductFixture,
@@ -15,8 +15,8 @@ describe('DELETE /cart', () => {
     const { user, accessToken } = await createUserSession();
     const firstProduct = await createProductFixture({ stock: 10 });
     const secondProduct = await createProductFixture({ stock: 10 });
-    await cartAddItem(accessToken, { productId: firstProduct.id, quantity: 1 });
-    await cartAddItem(accessToken, { productId: secondProduct.id, quantity: 2 });
+    await cartAddProduct(accessToken, firstProduct, 1);
+    await cartAddProduct(accessToken, secondProduct, 2);
 
     const res = await cartClear(accessToken);
 
@@ -42,7 +42,7 @@ describe('DELETE /cart', () => {
   test('CART-CLEAR-003: DELETE /cart não exige Content-Type JSON', async () => {
     const { user, accessToken } = await createUserSession();
     const product = await createProductFixture({ stock: 10 });
-    await cartAddItem(accessToken, { productId: product.id, quantity: 1 });
+    await cartAddProduct(accessToken, product, 1);
 
     const res = await request(app)
       .delete('/cart')

@@ -35,11 +35,24 @@ async function seedOrder({
         productName: product.name,
         unitPrice: 100,
         quantity,
+        sizes: [
+          {
+            productSizeId: product.sizes[0].id,
+            type: product.sizes[0].type,
+            size: product.sizes[0].size,
+          },
+        ],
       },
     ],
   });
 
   return { session, product, order };
+}
+
+async function sizeStock(product) {
+  return prisma.productSize
+    .findUnique({ where: { id: product.sizes[0].id } })
+    .then((size) => size.stock);
 }
 
 function paymentFor(order, overrides = {}) {
@@ -88,7 +101,7 @@ describe('POST /webhooks/mercado-pago', () => {
     expect(mercadoPagoMock.getPayment).not.toHaveBeenCalled();
     const stored = await prisma.order.findUnique({ where: { id: order.id } });
     expect(stored.status).toBe('PEDIDO');
-    expect((await prisma.product.findUnique({ where: { id: product.id } })).stock).toBe(10);
+    expect(await sizeStock(product)).toBe(10);
   });
 
   test('WEBHOOK-IGNORE-001: tipo diferente de payment retorna 200 sem efeito', async () => {
@@ -145,7 +158,7 @@ describe('POST /webhooks/mercado-pago', () => {
     const stored = await prisma.order.findUnique({ where: { id: order.id } });
     expect(stored.status).toBe('PEDIDO');
     expect(stored.paidAt).toBeNull();
-    expect((await prisma.product.findUnique({ where: { id: product.id } })).stock).toBe(10);
+    expect(await sizeStock(product)).toBe(10);
   });
 
   test('WEBHOOK-REJECTED-001: rejected mantém pedido em PEDIDO e estoque reservado', async () => {
@@ -161,7 +174,7 @@ describe('POST /webhooks/mercado-pago', () => {
     const stored = await prisma.order.findUnique({ where: { id: order.id } });
     expect(stored.status).toBe('PEDIDO');
     expect(stored.paidAt).toBeNull();
-    expect((await prisma.product.findUnique({ where: { id: product.id } })).stock).toBe(10);
+    expect(await sizeStock(product)).toBe(10);
   });
 
   test('WEBHOOK-PAY-001: approved de PEDIDO vira PAGO com paidAt/paymentMethod/paymentId', async () => {
@@ -180,7 +193,7 @@ describe('POST /webhooks/mercado-pago', () => {
     expect(stored.paidAt.toISOString()).toBe(approvedAt);
     expect(stored.paymentMethod).toBe('pix');
     expect(stored.mercadoPagoPaymentId).toBe(paymentId);
-    expect((await prisma.product.findUnique({ where: { id: product.id } })).stock).toBe(10);
+    expect(await sizeStock(product)).toBe(10);
   });
 
   test('WEBHOOK-PAY-002: approved de N_PAGO reserva estoque novamente', async () => {
@@ -197,7 +210,7 @@ describe('POST /webhooks/mercado-pago', () => {
     expect(res.status).toBe(200);
     const stored = await prisma.order.findUnique({ where: { id: order.id } });
     expect(stored.status).toBe('PAGO');
-    expect((await prisma.product.findUnique({ where: { id: product.id } })).stock).toBe(7);
+    expect(await sizeStock(product)).toBe(7);
   });
 
   test('WEBHOOK-PAY-003: approved quando já PAGO é idempotente e preserva paidAt', async () => {
@@ -218,7 +231,7 @@ describe('POST /webhooks/mercado-pago', () => {
     const stored = await prisma.order.findUnique({ where: { id: order.id } });
     expect(stored.status).toBe('PAGO');
     expect(stored.paidAt.toISOString()).toBe(existingPaidAt.toISOString());
-    expect((await prisma.product.findUnique({ where: { id: product.id } })).stock).toBe(10);
+    expect(await sizeStock(product)).toBe(10);
   });
 
   test('WEBHOOK-CANCEL-001: cancelled de PEDIDO vira CANCELADO e devolve estoque', async () => {
@@ -233,7 +246,7 @@ describe('POST /webhooks/mercado-pago', () => {
     expect(res.status).toBe(200);
     const stored = await prisma.order.findUnique({ where: { id: order.id } });
     expect(stored.status).toBe('CANCELADO');
-    expect((await prisma.product.findUnique({ where: { id: product.id } })).stock).toBe(12);
+    expect(await sizeStock(product)).toBe(12);
   });
 
   test('WEBHOOK-CANCEL-002: cancelled quando já CANCELADO não devolve estoque novamente', async () => {
@@ -252,7 +265,7 @@ describe('POST /webhooks/mercado-pago', () => {
     expect(res.status).toBe(200);
     const stored = await prisma.order.findUnique({ where: { id: order.id } });
     expect(stored.status).toBe('CANCELADO');
-    expect((await prisma.product.findUnique({ where: { id: product.id } })).stock).toBe(10);
+    expect(await sizeStock(product)).toBe(10);
   });
 
   test('WEBHOOK-REFUND-001: refunded de PAGO vira REEMBOLSADO e devolve estoque', async () => {
@@ -271,7 +284,7 @@ describe('POST /webhooks/mercado-pago', () => {
     expect(res.status).toBe(200);
     const stored = await prisma.order.findUnique({ where: { id: order.id } });
     expect(stored.status).toBe('REEMBOLSADO');
-    expect((await prisma.product.findUnique({ where: { id: product.id } })).stock).toBe(12);
+    expect(await sizeStock(product)).toBe(12);
   });
 
   test('WEBHOOK-REFUND-002: charged_back de ENTREGUE vira REEMBOLSADO e devolve estoque', async () => {
@@ -290,7 +303,7 @@ describe('POST /webhooks/mercado-pago', () => {
     expect(res.status).toBe(200);
     const stored = await prisma.order.findUnique({ where: { id: order.id } });
     expect(stored.status).toBe('REEMBOLSADO');
-    expect((await prisma.product.findUnique({ where: { id: product.id } })).stock).toBe(12);
+    expect(await sizeStock(product)).toBe(12);
   });
 
   test('WEBHOOK-REFUND-003: refunded quando já REEMBOLSADO não devolve estoque novamente', async () => {
@@ -309,7 +322,7 @@ describe('POST /webhooks/mercado-pago', () => {
     expect(res.status).toBe(200);
     const stored = await prisma.order.findUnique({ where: { id: order.id } });
     expect(stored.status).toBe('REEMBOLSADO');
-    expect((await prisma.product.findUnique({ where: { id: product.id } })).stock).toBe(10);
+    expect(await sizeStock(product)).toBe(10);
   });
 
   test('WEBHOOK-NOTFOUND-001: payment com external_reference desconhecido retorna 200 sem efeito', async () => {
@@ -352,6 +365,6 @@ describe('POST /webhooks/mercado-pago', () => {
     expect(res.status).toBe(500);
     const stored = await prisma.order.findUnique({ where: { id: order.id } });
     expect(stored.status).toBe('PEDIDO');
-    expect((await prisma.product.findUnique({ where: { id: product.id } })).stock).toBe(10);
+    expect(await sizeStock(product)).toBe(10);
   });
 });

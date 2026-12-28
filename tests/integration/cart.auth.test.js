@@ -4,6 +4,7 @@ import { env } from '../../src/config/env.js';
 import { createUserFixture } from './helpers/auth.js';
 import {
   cartAddItem,
+  cartAddProduct,
   cartClear,
   cartGet,
   cartPatchItem,
@@ -67,10 +68,7 @@ describe('Cart — autenticação e isolamento', () => {
     const userB = await createUserSession({ email: 'b@example.com' });
     const product = await createProductFixture({ price: 10, stock: 10 });
 
-    const addRes = await cartAddItem(userA.accessToken, {
-      productId: product.id,
-      quantity: 2,
-    });
+    const addRes = await cartAddProduct(userA.accessToken, product, 2);
     expect(addRes.status).toBe(200);
     const cartAId = addRes.body.cart.id;
 
@@ -93,10 +91,7 @@ describe('Cart — autenticação e isolamento', () => {
     const userB = await createUserSession({ email: 'b@example.com' });
     const product = await createProductFixture({ price: 10, stock: 10 });
 
-    const addA = await cartAddItem(userA.accessToken, {
-      productId: product.id,
-      quantity: 2,
-    });
+    const addA = await cartAddProduct(userA.accessToken, product, 2);
     expect(addA.status).toBe(200);
     const cartAId = addA.body.cart.id;
 
@@ -112,10 +107,7 @@ describe('Cart — autenticação e isolamento', () => {
     expect(itemA.quantity).toBe(2);
     expect(await prisma.cart.count()).toBe(1);
 
-    const addB = await cartAddItem(userB.accessToken, {
-      productId: product.id,
-      quantity: 1,
-    });
+    const addB = await cartAddProduct(userB.accessToken, product, 1);
 
     expect(addB.status).toBe(200);
     expect(addB.body.cart.id).not.toBe(cartAId);

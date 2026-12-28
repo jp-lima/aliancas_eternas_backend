@@ -37,11 +37,24 @@ async function seedOrder({
         productName: product.name,
         unitPrice: 100,
         quantity,
+        sizes: [
+          {
+            productSizeId: product.sizes[0].id,
+            type: product.sizes[0].type,
+            size: product.sizes[0].size,
+          },
+        ],
       },
     ],
   });
 
   return { order, product };
+}
+
+async function sizeStock(product) {
+  return prisma.productSize
+    .findUnique({ where: { id: product.sizes[0].id } })
+    .then((size) => size.stock);
 }
 
 describe('Job de expiração de pedidos', () => {
@@ -56,7 +69,7 @@ describe('Job de expiração de pedidos', () => {
 
     const stored = await prisma.order.findUnique({ where: { id: order.id } });
     expect(stored.status).toBe('N_PAGO');
-    expect((await prisma.product.findUnique({ where: { id: product.id } })).stock).toBe(12);
+    expect(await sizeStock(product)).toBe(12);
   });
 
   test('ORDER-JOB-002: pedido PEDIDO recente (menos de 1h) não é alterado', async () => {
@@ -70,7 +83,7 @@ describe('Job de expiração de pedidos', () => {
 
     const stored = await prisma.order.findUnique({ where: { id: order.id } });
     expect(stored.status).toBe('PEDIDO');
-    expect((await prisma.product.findUnique({ where: { id: product.id } })).stock).toBe(10);
+    expect(await sizeStock(product)).toBe(10);
   });
 
   test('ORDER-JOB-003: pedidos antigos que não estão em PEDIDO não são alterados', async () => {
@@ -84,7 +97,7 @@ describe('Job de expiração de pedidos', () => {
     for (const { order, product } of [pagos, cancelados, reembolsados]) {
       const stored = await prisma.order.findUnique({ where: { id: order.id } });
       expect(stored.status).toBe(order.status);
-      expect((await prisma.product.findUnique({ where: { id: product.id } })).stock).toBe(10);
+      expect(await sizeStock(product)).toBe(10);
     }
   });
 
@@ -100,6 +113,6 @@ describe('Job de expiração de pedidos', () => {
 
     const stored = await prisma.order.findUnique({ where: { id: order.id } });
     expect(stored.status).toBe('N_PAGO');
-    expect((await prisma.product.findUnique({ where: { id: product.id } })).stock).toBe(12);
+    expect(await sizeStock(product)).toBe(12);
   });
 });

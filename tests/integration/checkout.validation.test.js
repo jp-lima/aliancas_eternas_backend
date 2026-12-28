@@ -7,7 +7,7 @@ import { env } from '../../src/config/env.js';
 import { ACCESS_COOKIE } from './helpers/auth.js';
 import {
   ORIGIN,
-  cartAddItem,
+  cartAddProduct,
   createProductFixture,
   createUserSession,
   prisma,
@@ -31,6 +31,7 @@ async function seedCart({
 } = {}) {
   const { user, accessToken } = await createUserSession();
   const products = [];
+  const cartItems = [];
 
   for (let i = 0; i < productCount; i += 1) {
     products.push(
@@ -43,14 +44,18 @@ async function seedCart({
   }
 
   for (const product of products) {
-    const res = await cartAddItem(accessToken, {
-      productId: product.id,
-      quantity,
-    });
+    const res = await cartAddProduct(accessToken, product, quantity);
     expect(res.status).toBe(200);
+    cartItems.push(res.body.cart.items.find((item) => item.productId === product.id));
   }
 
-  return { user, accessToken, products };
+  return { user, accessToken, products, cartItems };
+}
+
+async function sizeStock(product) {
+  return prisma.productSize
+    .findUnique({ where: { id: product.sizes[0].id } })
+    .then((size) => size.stock);
 }
 
 async function expiredToken() {
@@ -147,11 +152,11 @@ describe('POST /checkout — validação, segurança e cálculo', () => {
   });
 
   test('CHECKOUT-ITEMS-001: body sem item do carrinho retorna 400', async () => {
-    const { accessToken, products } = await seedCart({ productCount: 2 });
+    const { accessToken, cartItems } = await seedCart({ productCount: 2 });
 
     const res = await checkoutRequest(
       accessToken,
-      checkoutBody([products[0].id]),
+      checkoutBody([cartItems[0].id]),
     );
 
     expect(res.status).toBe(400);
@@ -160,36 +165,35 @@ describe('POST /checkout — validação, segurança e cálculo', () => {
   });
 
   test('CHECKOUT-ITEMS-002: body com item extra não presente no carrinho retorna 400', async () => {
-    const { accessToken, products } = await seedCart({ productCount: 1 });
-    const extraProduct = await createProductFixture({ stock: 10 });
+    const { accessToken, cartItems } = await seedCart({ productCount: 1 });
 
     const res = await checkoutRequest(
       accessToken,
-      checkoutBody([products[0].id, extraProduct.id]),
+      checkoutBody([cartItems[0].id, randomUUID()]),
     );
 
     expect(res.status).toBe(400);
     expect(await prisma.order.count()).toBe(0);
   });
 
-  test('CHECKOUT-ITEMS-003: body com productId duplicado retorna 400', async () => {
-    const { accessToken, products } = await seedCart({ productCount: 1 });
+  test('CHECKOUT-ITEMS-003: body com cartItemId duplicado retorna 400', async () => {
+    const { accessToken, cartItems } = await seedCart({ productCount: 1 });
 
     const res = await checkoutRequest(
       accessToken,
-      checkoutBody([products[0].id, products[0].id]),
+      checkoutBody([cartItems[0].id, cartItems[0].id]),
     );
 
     expect(res.status).toBe(400);
     expect(await prisma.order.count()).toBe(0);
   });
 
-  test('CHECKOUT-ITEMS-004: body com os mesmos productIds em ordem diferente é aceito', async () => {
-    const { accessToken, products } = await seedCart({ productCount: 2 });
+  test('CHECKOUT-ITEMS-004: body com os mesmos cartItemIds em ordem diferente é aceito', async () => {
+    const { accessToken, cartItems } = await seedCart({ productCount: 2 });
 
     const res = await checkoutRequest(
       accessToken,
-      checkoutBody([products[1].id, products[0].id]),
+      checkoutBody([cartItems[1].id, cartItems[0].id]),
     );
 
     expect(res.status).toBe(201);
@@ -198,8 +202,8 @@ describe('POST /checkout — validação, segurança e cálculo', () => {
   });
 
   test('CHECKOUT-VALIDATION-001: endereço/cidade/UF/CEP inválidos retornam 400', async () => {
-    const { accessToken, products } = await seedCart({ productCount: 1 });
-    const base = checkoutBody([products[0].id]);
+    const { accessToken, cartItems } = await seedCart({ productCount: 1 });
+    const base = checkoutBody([cartItems[0].id]);
 
     const invalidBodies = [
       { ...base, address: '' },
@@ -218,21 +222,21 @@ describe('POST /checkout — validação, segurança e cálculo', () => {
   });
 
   test('CHECKOUT-VALIDATION-002: engraving inválido ou texto >14 chars retorna 400', async () => {
-    const { accessToken, products } = await seedCart({ productCount: 1 });
-    const productId = products[0].id;
+    const { accessToken, cartItems } = await seedCart({ productCount: 1 });
+    const cartItemId = cartItems[0].id;
 
     const invalidItems = [
-      { productId, engraving: true, engravingMale: 'João' },
-      { productId, engraving: true, engravingFemale: 'Maria' },
-      { productId, engraving: true },
-      { productId, engraving: true, engravingMale: 'A'.repeat(15), engravingFemale: 'Maria' },
-      { productId, engraving: true, engravingMale: 'João', engravingFemale: 'B'.repeat(15) },
+      { cartItemId, engraving: true, engravingMale: 'João' },
+      { cartItemId, engraving: true, engravingFemale: 'Maria' },
+      { cartItemId, engraving: true },
+      { cartItemId, engraving: true, engravingMale: 'A'.repeat(15), engravingFemale: 'Maria' },
+      { cartItemId, engraving: true, engravingMale: 'João', engravingFemale: 'B'.repeat(15) },
     ];
 
     for (const item of invalidItems) {
       const res = await checkoutRequest(
         accessToken,
-        checkoutBody([productId], { items: [item] }),
+        checkoutBody([cartItemId], { items: [item] }),
       );
       expect(res.status).toBe(400);
     }
@@ -241,12 +245,12 @@ describe('POST /checkout — validação, segurança e cálculo', () => {
   });
 
   test('CHECKOUT-VALIDATION-003: materialChoice inválido retorna 400', async () => {
-    const { accessToken, products } = await seedCart({ productCount: 1 });
+    const { accessToken, cartItems } = await seedCart({ productCount: 1 });
 
     const res = await checkoutRequest(
       accessToken,
-      checkoutBody([products[0].id], {
-        items: [{ productId: products[0].id, materialChoice: 'OURO' }],
+      checkoutBody([cartItems[0].id], {
+        items: [{ cartItemId: cartItems[0].id, materialChoice: 'OURO' }],
       }),
     );
 
@@ -257,14 +261,16 @@ describe('POST /checkout — validação, segurança e cálculo', () => {
   test('CHECKOUT-PRICE-001: preço/quantidade/total no body são ignorados pelo servidor', async () => {
     const { accessToken } = await createUserSession();
     const product = await createProductFixture({ price: 50, stock: 5 });
-    await cartAddItem(accessToken, { productId: product.id, quantity: 2 });
+    const addRes = await cartAddProduct(accessToken, product, 2);
+    expect(addRes.status).toBe(200);
+    const cartItem = addRes.body.cart.items[0];
 
-    const body = checkoutBody([product.id], {
+    const body = checkoutBody([cartItem.id], {
       totalPrice: 1,
       shippingPrice: 0,
       items: [
         {
-          productId: product.id,
+          cartItemId: cartItem.id,
           price: 0,
           unitPrice: 0,
           quantity: 99,
@@ -278,20 +284,20 @@ describe('POST /checkout — validação, segurança e cálculo', () => {
 
     expect(res.status).toBe(201);
     expect(res.body.order).toMatchObject({
-      totalPrice: '120.00',
-      shippingPrice: '20.00',
+      totalPrice: '100.00',
+      shippingPrice: '0.00',
     });
     expect(res.body.order.items[0]).toMatchObject({
       productId: product.id,
       unitPrice: '50.00',
       quantity: 2,
+      sizes: [{ type: 'UNICO', size: '18.00' }],
     });
-    const productAfter = await prisma.product.findUnique({ where: { id: product.id } });
-    expect(productAfter.stock).toBe(3);
+    expect(await sizeStock(product)).toBe(3);
   });
 
   test('CHECKOUT-MP-001: falha ao criar preferência retorna 502 sem pedido e preserva carrinho', async () => {
-    const { user, accessToken, products } = await seedCart({ productCount: 1 });
+    const { user, accessToken, products, cartItems } = await seedCart({ productCount: 1 });
     const product = products[0];
     const cartBefore = await prisma.cart.findUnique({
       where: { userId: user.id },
@@ -300,14 +306,15 @@ describe('POST /checkout — validação, segurança e cálculo', () => {
 
     mercadoPagoMock.createPreference.mockRejectedValue(new Error('MP indisponível'));
 
-    const res = await checkoutRequest(accessToken, checkoutBody([product.id]));
+    const res = await checkoutRequest(
+      accessToken,
+      checkoutBody([cartItems[0].id]),
+    );
 
     expect(res.status).toBe(502);
     expect(await prisma.order.count()).toBe(0);
     expect(await prisma.orderItem.count()).toBe(0);
-
-    const productAfter = await prisma.product.findUnique({ where: { id: product.id } });
-    expect(productAfter.stock).toBe(product.stock);
+    expect(await sizeStock(product)).toBe(10);
 
     const cartAfter = await prisma.cart.findUnique({
       where: { userId: user.id },
@@ -316,28 +323,37 @@ describe('POST /checkout — validação, segurança e cálculo', () => {
     expect(cartAfter).not.toBeNull();
     expect(cartAfter.items).toHaveLength(1);
     expect(cartAfter.items[0].productId).toBe(product.id);
+    expect(cartBefore.items).toHaveLength(1);
   });
 
-  test('CHECKOUT-CALC-001: múltiplos itens somam produtos + frete e debitam cada estoque', async () => {
+  test('CHECKOUT-CALC-001: múltiplos itens somam produtos sem frete e debitam cada estoque', async () => {
     const { accessToken } = await createUserSession();
     const firstProduct = await createProductFixture({ price: 19.99, stock: 5 });
     const secondProduct = await createProductFixture({ price: 0.1, stock: 4 });
 
-    await cartAddItem(accessToken, { productId: firstProduct.id, quantity: 2 });
-    await cartAddItem(accessToken, { productId: secondProduct.id, quantity: 3 });
+    const addFirst = await cartAddProduct(accessToken, firstProduct, 2);
+    const addSecond = await cartAddProduct(accessToken, secondProduct, 3);
+    expect(addFirst.status).toBe(200);
+    expect(addSecond.status).toBe(200);
+    const firstItem = addFirst.body.cart.items.find(
+      (item) => item.productId === firstProduct.id,
+    );
+    const secondItem = addSecond.body.cart.items.find(
+      (item) => item.productId === secondProduct.id,
+    );
 
-    const body = checkoutBody([firstProduct.id, secondProduct.id], {
+    const body = checkoutBody([firstItem.id, secondItem.id], {
       items: [
-        { productId: firstProduct.id, materialChoice: 'PRATA_925' },
-        { productId: secondProduct.id, materialChoice: 'PRATA_950' },
+        { cartItemId: firstItem.id, materialChoice: 'PRATA_925' },
+        { cartItemId: secondItem.id, materialChoice: 'PRATA_950' },
       ],
     });
 
     const res = await checkoutRequest(accessToken, body);
 
     expect(res.status).toBe(201);
-    expect(res.body.order.totalPrice).toBe('60.28');
-    expect(res.body.order.shippingPrice).toBe('20.00');
+    expect(res.body.order.totalPrice).toBe('40.28');
+    expect(res.body.order.shippingPrice).toBe('0.00');
 
     const itemsByProduct = Object.fromEntries(
       res.body.order.items.map((item) => [item.productId, item]),
@@ -351,8 +367,8 @@ describe('POST /checkout — validação, segurança e cálculo', () => {
       quantity: 3,
     });
 
-    expect((await prisma.product.findUnique({ where: { id: firstProduct.id } })).stock).toBe(3);
-    expect((await prisma.product.findUnique({ where: { id: secondProduct.id } })).stock).toBe(1);
+    expect(await sizeStock(firstProduct)).toBe(3);
+    expect(await sizeStock(secondProduct)).toBe(1);
     expect(await prisma.cart.count()).toBe(0);
   });
 
@@ -362,10 +378,15 @@ describe('POST /checkout — validação, segurança e cálculo', () => {
     const productA = await createProductFixture({ price: 10, stock: 10 });
     const productB = await createProductFixture({ price: 20, stock: 10 });
 
-    await cartAddItem(userA.accessToken, { productId: productA.id, quantity: 1 });
-    await cartAddItem(userB.accessToken, { productId: productB.id, quantity: 2 });
+    const addA = await cartAddProduct(userA.accessToken, productA, 1);
+    const addB = await cartAddProduct(userB.accessToken, productB, 2);
+    expect(addA.status).toBe(200);
+    expect(addB.status).toBe(200);
 
-    const res = await checkoutRequest(userA.accessToken, checkoutBody([productA.id]));
+    const res = await checkoutRequest(
+      userA.accessToken,
+      checkoutBody([addA.body.cart.items[0].id]),
+    );
     expect(res.status).toBe(201);
 
     expect(await prisma.cart.findUnique({ where: { userId: userA.user.id } })).toBeNull();

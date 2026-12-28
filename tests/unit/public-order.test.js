@@ -149,4 +149,26 @@ describe('public order serializer', () => {
     expect(result.items[1].unitPrice).toBe('5.00');
     expect(result.items[1].quantity).toBe(3);
   });
+
+  test('ORDER-SERIAL-005: expõe sizes do item ordenadas por tipo e tamanho', () => {
+    const base = order();
+    const result = toPublicOrder(
+      order({
+        items: [
+          {
+            ...base.items[0],
+            sizes: [
+              { type: 'MASCULINO', size: 18 },
+              { type: 'FEMININO', size: 16 },
+            ],
+          },
+        ],
+      }),
+    );
+
+    expect(result.items[0].sizes).toEqual([
+      { type: 'FEMININO', size: '16.00' },
+      { type: 'MASCULINO', size: '18.00' },
+    ]);
+  });
 });

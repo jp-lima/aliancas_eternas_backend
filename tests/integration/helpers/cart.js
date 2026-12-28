@@ -23,8 +23,11 @@ export async function createProductFixture({
   engravingAvailable = false,
   active = true,
   pair = false,
+  sizes,
   media = [],
 } = {}) {
+  const sizeRows = sizes ?? [{ type: 'UNICO', size, stock }];
+
   return prisma.product.create({
     data: {
       name,
@@ -38,7 +41,7 @@ export async function createProductFixture({
       engravingAvailable,
       active,
       sizes: {
-        create: [{ type: 'UNICO', size, stock }],
+        create: sizeRows,
       },
       media: media.length
         ? {
@@ -50,6 +53,7 @@ export async function createProductFixture({
           }
         : undefined,
     },
+    include: { sizes: true },
   });
 }
 
@@ -89,6 +93,34 @@ export function cartGet(accessToken, { headers } = {}) {
 export function cartAddItem(accessToken, body, options = {}) {
   const req = sessionRequest('post', '/cart/items', accessToken, options);
   return body === undefined ? req : req.send(body);
+}
+
+export function cartAddProduct(accessToken, product, quantity = 1, options = {}) {
+  if (product.pair) {
+    const female = product.sizes.find((size) => size.type === 'FEMININO');
+    const male = product.sizes.find((size) => size.type === 'MASCULINO');
+
+    return cartAddItem(
+      accessToken,
+      {
+        productId: product.id,
+        femaleSizeId: female.id,
+        maleSizeId: male.id,
+        quantity,
+      },
+      options,
+    );
+  }
+
+  return cartAddItem(
+    accessToken,
+    {
+      productId: product.id,
+      sizeId: product.sizes[0].id,
+      quantity,
+    },
+    options,
+  );
 }
 
 export function cartPatchItem(accessToken, productId, body, options = {}) {

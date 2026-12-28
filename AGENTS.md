@@ -11,6 +11,7 @@ Express + Prisma 7 (PostgreSQL/Supabase) backend for the "Alianças Eternas" eco
 
 - `npm run dev` — start API with `node --watch src/server.js`
 - `npm run start` — start API
+- `npm install` — roda `postinstall` (`prisma generate`) e gera o Prisma Client automaticamente
 - `npm run db:generate` — regenerate Prisma Client into `src/generated/prisma` (gitignored)
 - `npm run db:push` — sync schema to the live DB with `prisma db push` (current workflow)
 - `npm run db:migrate` — run `prisma migrate dev` (requires live Supabase DB)

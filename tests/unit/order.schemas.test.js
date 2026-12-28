@@ -13,7 +13,7 @@ const validCheckout = () => ({
   state: 'SP',
   zipCode: '01001-000',
   complement: 'Apto 1',
-  items: [{ productId: randomUUID(), materialChoice: 'PRATA_925', engraving: false }],
+  items: [{ cartItemId: randomUUID(), materialChoice: 'PRATA_925', engraving: false }],
 });
 
 describe('order schemas', () => {
@@ -23,7 +23,7 @@ describe('order schemas', () => {
       totalPrice: 0,
       shippingPrice: 0,
       extra: true,
-      items: [{ productId: randomUUID(), price: 0, quantity: 99 }],
+      items: [{ cartItemId: randomUUID(), price: 0, quantity: 99 }],
     };
 
     const result = checkoutSchema.safeParse(body);
@@ -65,20 +65,20 @@ describe('order schemas', () => {
     }
   });
 
-  test('ORDER-SCHEMA-005: items exige mínimo 1 e productId UUID', () => {
+  test('ORDER-SCHEMA-005: items exige mínimo 1 e cartItemId UUID', () => {
     expect(checkoutSchema.safeParse({ ...validCheckout(), items: [] }).success).toBe(false);
     const { items, ...withoutItems } = validCheckout();
     expect(checkoutSchema.safeParse(withoutItems).success).toBe(false);
     expect(
       checkoutSchema.safeParse({
         ...validCheckout(),
-        items: [{ productId: 'nao-uuid' }],
+        items: [{ cartItemId: 'nao-uuid' }],
       }).success,
     ).toBe(false);
   });
 
   test('ORDER-SCHEMA-006: engraving true exige os dois textos e limite de 14 chars', () => {
-    const baseItem = { productId: randomUUID(), engraving: true };
+    const baseItem = { cartItemId: randomUUID(), engraving: true };
     const valid = {
       ...baseItem,
       engravingMale: 'A'.repeat(14),
@@ -103,11 +103,11 @@ describe('order schemas', () => {
   });
 
   test('ORDER-SCHEMA-007: materialChoice é opcional e aceita apenas PRATA_925/PRATA_950', () => {
-    const productId = randomUUID();
+    const cartItemId = randomUUID();
     expect(
       checkoutSchema.safeParse({
         ...validCheckout(),
-        items: [{ productId }],
+        items: [{ cartItemId }],
       }).success,
     ).toBe(true);
 
@@ -115,7 +115,7 @@ describe('order schemas', () => {
       expect(
         checkoutSchema.safeParse({
           ...validCheckout(),
-          items: [{ productId, materialChoice }],
+          items: [{ cartItemId, materialChoice }],
         }).success,
       ).toBe(true);
     }
@@ -124,7 +124,7 @@ describe('order schemas', () => {
       expect(
         checkoutSchema.safeParse({
           ...validCheckout(),
-          items: [{ productId, materialChoice }],
+          items: [{ cartItemId, materialChoice }],
         }).success,
       ).toBe(false);
     }

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { beforeEach, vi } from 'vitest';
 import {
-  cartAddItem,
+  cartAddProduct,
   createProductFixture,
   createUserSession,
   prisma,
@@ -30,7 +30,7 @@ beforeEach(() => {
 async function createCartWithProduct({
   productOverrides = {},
   quantity = 1,
-  productUpdates,
+  productUpdates = {},
 } = {}) {
   const { user, accessToken } = await createUserSession();
   const product = await createProductFixture({
@@ -39,94 +39,113 @@ async function createCartWithProduct({
     ...productOverrides,
   });
 
-  const addRes = await cartAddItem(accessToken, {
-    productId: product.id,
-    quantity,
-  });
+  const addRes = await cartAddProduct(accessToken, product, quantity);
   expect(addRes.status).toBe(200);
 
-  if (productUpdates) {
-    await prisma.product.update({
-      where: { id: product.id },
-      data: productUpdates,
+  const { stock, ...productFields } = productUpdates;
+
+  if (stock !== undefined) {
+    await prisma.productSize.update({
+      where: { id: product.sizes[0].id },
+      data: { stock },
     });
   }
 
-  return { user, accessToken, product };
+  if (Object.keys(productFields).length > 0) {
+    await prisma.product.update({
+      where: { id: product.id },
+      data: productFields,
+    });
+  }
+
+  return { user, accessToken, product, cart: addRes.body.cart };
+}
+
+async function sizeStock(product) {
+  return prisma.productSize
+    .findUnique({ where: { id: product.sizes[0].id } })
+    .then((size) => size.stock);
 }
 
 describe('Checkout — regras de estoque, produto e autorização', () => {
   test('CHECKOUT-STOCK-001: produto com estoque 0 retorna 409 sem criar pedido', async () => {
-    const { user, accessToken, product } = await createCartWithProduct({
+    const { user, accessToken, product, cart } = await createCartWithProduct({
       quantity: 1,
       productUpdates: { stock: 0 },
     });
 
-    const res = await checkoutRequest(accessToken, checkoutBody([product.id]));
+    const res = await checkoutRequest(
+      accessToken,
+      checkoutBody([cart.items[0].id]),
+    );
 
     expect(res.status).toBe(409);
     expect(await prisma.order.count()).toBe(0);
     expect(await prisma.orderItem.count()).toBe(0);
+    expect(await sizeStock(product)).toBe(0);
 
-    const productAfter = await prisma.product.findUnique({ where: { id: product.id } });
-    expect(productAfter.stock).toBe(0);
-
-    const cart = await prisma.cart.findUnique({
+    const storedCart = await prisma.cart.findUnique({
       where: { userId: user.id },
       include: { items: true },
     });
-    expect(cart).not.toBeNull();
-    expect(cart.items).toHaveLength(1);
-    expect(cart.items[0]).toMatchObject({ productId: product.id, quantity: 1 });
+    expect(storedCart).not.toBeNull();
+    expect(storedCart.items).toHaveLength(1);
+    expect(storedCart.items[0]).toMatchObject({ productId: product.id, quantity: 1 });
   });
 
   test('CHECKOUT-STOCK-002: quantidade 3 com estoque 2 retorna 409 sem criar pedido', async () => {
-    const { user, accessToken, product } = await createCartWithProduct({
+    const { user, accessToken, product, cart } = await createCartWithProduct({
       quantity: 3,
       productUpdates: { stock: 2 },
     });
 
-    const res = await checkoutRequest(accessToken, checkoutBody([product.id]));
+    const res = await checkoutRequest(
+      accessToken,
+      checkoutBody([cart.items[0].id]),
+    );
 
     expect(res.status).toBe(409);
     expect(await prisma.order.count()).toBe(0);
     expect(await prisma.orderItem.count()).toBe(0);
+    expect(await sizeStock(product)).toBe(2);
 
-    const productAfter = await prisma.product.findUnique({ where: { id: product.id } });
-    expect(productAfter.stock).toBe(2);
-
-    const cart = await prisma.cart.findUnique({
+    const storedCart = await prisma.cart.findUnique({
       where: { userId: user.id },
       include: { items: true },
     });
-    expect(cart).not.toBeNull();
-    expect(cart.items).toHaveLength(1);
-    expect(cart.items[0]).toMatchObject({ productId: product.id, quantity: 3 });
+    expect(storedCart).not.toBeNull();
+    expect(storedCart.items).toHaveLength(1);
+    expect(storedCart.items[0]).toMatchObject({ productId: product.id, quantity: 3 });
   });
 
   test('CHECKOUT-PRODUCT-001: produto inativo retorna 409 sem criar pedido', async () => {
-    const { user, accessToken, product } = await createCartWithProduct({
+    const { user, accessToken, product, cart } = await createCartWithProduct({
       quantity: 1,
       productUpdates: { active: false },
     });
 
-    const res = await checkoutRequest(accessToken, checkoutBody([product.id]));
+    const res = await checkoutRequest(
+      accessToken,
+      checkoutBody([cart.items[0].id]),
+    );
 
     expect(res.status).toBe(409);
     expect(await prisma.order.count()).toBe(0);
     expect(await prisma.orderItem.count()).toBe(0);
 
-    const productAfter = await prisma.product.findUnique({ where: { id: product.id } });
+    const productAfter = await prisma.product.findUnique({
+      where: { id: product.id },
+    });
     expect(productAfter.active).toBe(false);
-    expect(productAfter.stock).toBe(10);
+    expect(await sizeStock(product)).toBe(10);
 
-    const cart = await prisma.cart.findUnique({
+    const storedCart = await prisma.cart.findUnique({
       where: { userId: user.id },
       include: { items: true },
     });
-    expect(cart).not.toBeNull();
-    expect(cart.items).toHaveLength(1);
-    expect(cart.items[0]).toMatchObject({ productId: product.id, quantity: 1 });
+    expect(storedCart).not.toBeNull();
+    expect(storedCart.items).toHaveLength(1);
+    expect(storedCart.items[0]).toMatchObject({ productId: product.id, quantity: 1 });
   });
 
   test('CHECKOUT-ADMIN-001: usuário sem role ADMIN não acessa endpoints admin de vendas', async () => {
@@ -171,21 +190,19 @@ describe('Checkout — regras de estoque, produto e autorização', () => {
       stock: 5,
     });
 
-    const addRes = await cartAddItem(accessToken, {
-      productId: product.id,
-      quantity: 2,
-    });
+    const addRes = await cartAddProduct(accessToken, product, 2);
     expect(addRes.status).toBe(200);
+    const cartItem = addRes.body.cart.items[0];
 
     mercadoPagoMock.createPreference.mockResolvedValue({
       preferenceId: 'pref-123',
       initPoint: 'https://mp.example/checkout/pref-123',
     });
 
-    const body = checkoutBody([product.id], {
+    const body = checkoutBody([cartItem.id], {
       items: [
         {
-          productId: product.id,
+          cartItemId: cartItem.id,
           materialChoice: 'PRATA_925',
           engraving: true,
           engravingMale: 'João',
@@ -203,8 +220,8 @@ describe('Checkout — regras de estoque, produto e autorização', () => {
     expect(order.id).toEqual(expect.any(String));
     expect(order).toMatchObject({
       status: 'PEDIDO',
-      totalPrice: '220.00',
-      shippingPrice: '20.00',
+      totalPrice: '200.00',
+      shippingPrice: '0.00',
       paymentMethod: 'MERCADO_PAGO',
       paidAt: null,
       address: body.address,
@@ -223,6 +240,7 @@ describe('Checkout — regras de estoque, produto e autorização', () => {
       engraving: true,
       engravingMale: 'João',
       engravingFemale: 'Maria',
+      sizes: [{ type: 'UNICO', size: '18.00' }],
     });
 
     expect(mercadoPagoMock.createPreference).toHaveBeenCalledTimes(1);
@@ -231,15 +249,11 @@ describe('Checkout — regras de estoque, produto e autorização', () => {
     expect(storedOrder).not.toBeNull();
     expect(storedOrder.status).toBe('PEDIDO');
     expect(storedOrder.paymentMethod).toBe('MERCADO_PAGO');
-    expect(storedOrder.totalPrice.toFixed(2)).toBe('220.00');
-    expect(storedOrder.shippingPrice.toFixed(2)).toBe('20.00');
+    expect(storedOrder.totalPrice.toFixed(2)).toBe('200.00');
+    expect(storedOrder.shippingPrice.toFixed(2)).toBe('0.00');
     expect(storedOrder.mercadoPagoPreferenceId).toBe('pref-123');
 
-    const productAfterCheckout = await prisma.product.findUnique({
-      where: { id: product.id },
-    });
-    expect(productAfterCheckout.stock).toBe(3);
-
+    expect(await sizeStock(product)).toBe(3);
     expect(await prisma.cart.count({ where: { userId: user.id } })).toBe(0);
     expect(await prisma.cartItem.count()).toBe(0);
 
@@ -277,10 +291,7 @@ describe('Checkout — regras de estoque, produto e autorização', () => {
     expect(orderAfterWebhook.paymentMethod).toBe('pix');
     expect(orderAfterWebhook.mercadoPagoPaymentId).toBe(paymentId);
 
-    const productAfterWebhook = await prisma.product.findUnique({
-      where: { id: product.id },
-    });
-    expect(productAfterWebhook.stock).toBe(3);
+    expect(await sizeStock(product)).toBe(3);
     expect(await prisma.cart.count({ where: { userId: user.id } })).toBe(0);
     expect(await prisma.cartItem.count()).toBe(0);
   });

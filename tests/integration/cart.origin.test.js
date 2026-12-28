@@ -1,5 +1,6 @@
 import {
   cartAddItem,
+  cartAddProduct,
   cartClear,
   cartGet,
   cartPatchItem,
@@ -14,7 +15,7 @@ describe('Cart — Origin e CSRF', () => {
   test('CART-ORIGIN-001: GET /cart não exige Origin/Referer', async () => {
     const { accessToken } = await createUserSession();
     const product = await createProductFixture({ stock: 10 });
-    await cartAddItem(accessToken, { productId: product.id, quantity: 1 });
+    await cartAddProduct(accessToken, product, 1);
 
     const res = await cartGet(accessToken);
 
@@ -26,31 +27,37 @@ describe('Cart — Origin e CSRF', () => {
     const { accessToken } = await createUserSession();
     const itemProduct = await createProductFixture({ price: 10, stock: 10 });
     const otherProduct = await createProductFixture({ price: 20, stock: 10 });
-    const addRes = await cartAddItem(accessToken, {
-      productId: itemProduct.id,
-      quantity: 2,
-    });
+    const addRes = await cartAddProduct(accessToken, itemProduct, 2);
     expect(addRes.status).toBe(200);
     const cartId = addRes.body.cart.id;
+    const itemId = addRes.body.cart.items[0].id;
 
     const responses = await Promise.all([
       cartAddItem(
         accessToken,
-        { productId: otherProduct.id, quantity: 1 },
+        {
+          productId: otherProduct.id,
+          sizeId: otherProduct.sizes[0].id,
+          quantity: 1,
+        },
         { origin: 'https://evil.example' },
       ),
       cartAddItem(
         accessToken,
-        { productId: otherProduct.id, quantity: 1 },
+        {
+          productId: otherProduct.id,
+          sizeId: otherProduct.sizes[0].id,
+          quantity: 1,
+        },
         { origin: null },
       ),
       cartPatchItem(
         accessToken,
-        itemProduct.id,
+        itemId,
         { quantity: 1 },
         { origin: 'https://evil.example' },
       ),
-      cartRemoveItem(accessToken, itemProduct.id, { origin: null }),
+      cartRemoveItem(accessToken, itemId, { origin: null }),
       cartClear(accessToken, { origin: 'https://evil.example' }),
     ]);
 
@@ -76,7 +83,11 @@ describe('Cart — Origin e CSRF', () => {
 
     const res = await cartAddItem(
       accessToken,
-      { productId: product.id, quantity: 1 },
+      {
+        productId: product.id,
+        sizeId: product.sizes[0].id,
+        quantity: 1,
+      },
       {
         origin: null,
         headers: { Referer: `${ORIGIN}/cart` },

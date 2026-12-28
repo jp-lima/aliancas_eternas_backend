@@ -1,7 +1,7 @@
 import { calculateShipping } from '../../src/modules/orders/order.service.js';
 
 describe('order shipping', () => {
-  test('ORDER-SHIPPING-001: calculateShipping retorna o frete mock fixo "20.00"', async () => {
+  test('ORDER-SHIPPING-001: calculateShipping retorna frete fixo "0.00"', async () => {
     const shipping = await calculateShipping({
       address: 'Rua das Flores, 123',
       city: 'São Paulo',
@@ -10,6 +10,6 @@ describe('order shipping', () => {
       complement: 'Apto 1',
     });
 
-    expect(shipping).toBe('20.00');
+    expect(shipping).toBe('0.00');
   });
 });

@@ -59,11 +59,38 @@ describe('cart schemas', () => {
     }
   });
 
-  test('CART-SCHEMA-005: cartItemParamsSchema valida productId UUID', () => {
-    expect(cartItemParamsSchema.safeParse({ productId: validProductId() }).success).toBe(true);
+  test('CART-SCHEMA-005: cartItemParamsSchema valida itemId UUID', () => {
+    expect(cartItemParamsSchema.safeParse({ itemId: validProductId() }).success).toBe(true);
 
-    for (const productId of ['abc', '', null]) {
-      expect(cartItemParamsSchema.safeParse({ productId }).success).toBe(false);
+    for (const itemId of ['abc', '', null]) {
+      expect(cartItemParamsSchema.safeParse({ itemId }).success).toBe(false);
+    }
+  });
+
+  test('CART-SCHEMA-006: addCartItemSchema aceita seleção opcional de medidas e valida UUIDs', () => {
+    const productId = validProductId();
+    const sizeId = validProductId();
+    const femaleSizeId = validProductId();
+    const maleSizeId = validProductId();
+
+    expect(
+      addCartItemSchema.safeParse({ productId, sizeId, quantity: 1 }).success,
+    ).toBe(true);
+    expect(
+      addCartItemSchema.safeParse({
+        productId,
+        femaleSizeId,
+        maleSizeId,
+        quantity: 1,
+      }).success,
+    ).toBe(true);
+
+    for (const invalid of [
+      { productId, sizeId: 'abc', quantity: 1 },
+      { productId, femaleSizeId: 'abc', maleSizeId, quantity: 1 },
+      { productId, femaleSizeId, maleSizeId: 'abc', quantity: 1 },
+    ]) {
+      expect(addCartItemSchema.safeParse(invalid).success).toBe(false);
     }
   });
 });

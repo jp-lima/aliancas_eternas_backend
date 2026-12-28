@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { app } from '../../src/app.js';
 import {
-  cartAddItem,
+  cartAddProduct,
   cartGet,
   cartRemoveItem,
   createProductFixture,
@@ -11,21 +11,21 @@ import {
   prisma,
 } from './helpers/cart.js';
 
-async function addItem(accessToken, productId, quantity) {
-  const res = await cartAddItem(accessToken, { productId, quantity });
+async function addItem(accessToken, product, quantity) {
+  const res = await cartAddProduct(accessToken, product, quantity);
   expect(res.status).toBe(200);
   return res.body.cart;
 }
 
-describe('DELETE /cart/items/:productId', () => {
+describe('DELETE /cart/items/:itemId', () => {
   test('CART-REMOVE-001: remover item válido retorna 204 e mantém os demais', async () => {
     const { accessToken } = await createUserSession();
     const firstProduct = await createProductFixture({ price: 10, stock: 10 });
     const secondProduct = await createProductFixture({ price: 20, stock: 10 });
-    await addItem(accessToken, firstProduct.id, 2);
-    await addItem(accessToken, secondProduct.id, 1);
+    const firstCart = await addItem(accessToken, firstProduct, 2);
+    await addItem(accessToken, secondProduct, 1);
 
-    const res = await cartRemoveItem(accessToken, firstProduct.id);
+    const res = await cartRemoveItem(accessToken, firstCart.items[0].id);
 
     expect(res.status).toBe(204);
     expect(res.text).toBe('');
@@ -45,9 +45,9 @@ describe('DELETE /cart/items/:productId', () => {
   test('CART-REMOVE-002: remover o único item mantém carrinho vazio existente', async () => {
     const { accessToken } = await createUserSession();
     const product = await createProductFixture({ price: 10, stock: 10 });
-    const cart = await addItem(accessToken, product.id, 1);
+    const cart = await addItem(accessToken, product, 1);
 
-    const res = await cartRemoveItem(accessToken, product.id);
+    const res = await cartRemoveItem(accessToken, cart.items[0].id);
     expect(res.status).toBe(204);
 
     const getRes = await cartGet(accessToken);
@@ -64,7 +64,7 @@ describe('DELETE /cart/items/:productId', () => {
     const { accessToken } = await createUserSession();
     const itemProduct = await createProductFixture({ price: 10, stock: 10 });
     const otherProduct = await createProductFixture({ price: 20, stock: 10 });
-    await addItem(accessToken, itemProduct.id, 1);
+    await addItem(accessToken, itemProduct, 1);
 
     const res = await cartRemoveItem(accessToken, otherProduct.id);
 
@@ -83,7 +83,7 @@ describe('DELETE /cart/items/:productId', () => {
     expect(await prisma.cart.count()).toBe(0);
   });
 
-  test('CART-REMOVE-005: productId inválido no path retorna 400', async () => {
+  test('CART-REMOVE-005: itemId inválido no path retorna 400', async () => {
     const { accessToken } = await createUserSession();
 
     const res = await cartRemoveItem(accessToken, 'nao-uuid');
@@ -94,10 +94,10 @@ describe('DELETE /cart/items/:productId', () => {
   test('CART-REMOVE-006: DELETE item não exige Content-Type JSON', async () => {
     const { accessToken } = await createUserSession();
     const product = await createProductFixture({ price: 10, stock: 10 });
-    await addItem(accessToken, product.id, 1);
+    const cart = await addItem(accessToken, product, 1);
 
     const res = await request(app)
-      .delete(`/cart/items/${product.id}`)
+      .delete(`/cart/items/${cart.items[0].id}`)
       .set('Origin', ORIGIN)
       .set('Cookie', `access_token=${accessToken}`)
       .set('Content-Type', 'text/plain')
@@ -110,11 +110,12 @@ describe('DELETE /cart/items/:productId', () => {
   test('CART-REMOVE-007: produto hard-deletado retorna 404 no DELETE do item', async () => {
     const { accessToken } = await createUserSession();
     const product = await createProductFixture({ stock: 10 });
-    await addItem(accessToken, product.id, 1);
+    const cart = await addItem(accessToken, product, 1);
+    const itemId = cart.items[0].id;
 
     await prisma.product.delete({ where: { id: product.id } });
 
-    const res = await cartRemoveItem(accessToken, product.id);
+    const res = await cartRemoveItem(accessToken, itemId);
 
     expect(res.status).toBe(404);
     expect(await prisma.cartItem.count()).toBe(0);
@@ -123,10 +124,11 @@ describe('DELETE /cart/items/:productId', () => {
   test('CART-REMOVE-008: repetir remoção do mesmo item retorna 204 e depois 404', async () => {
     const { accessToken } = await createUserSession();
     const product = await createProductFixture({ stock: 10 });
-    await addItem(accessToken, product.id, 1);
+    const cart = await addItem(accessToken, product, 1);
+    const itemId = cart.items[0].id;
 
-    const first = await cartRemoveItem(accessToken, product.id);
-    const second = await cartRemoveItem(accessToken, product.id);
+    const first = await cartRemoveItem(accessToken, itemId);
+    const second = await cartRemoveItem(accessToken, itemId);
 
     expect(first.status).toBe(204);
     expect(second.status).toBe(404);
@@ -136,14 +138,14 @@ describe('DELETE /cart/items/:productId', () => {
   test('CART-REMOVE-009: remover item de produto inativo é permitido', async () => {
     const { accessToken } = await createUserSession();
     const product = await createProductFixture({ stock: 10 });
-    await addItem(accessToken, product.id, 2);
+    const cart = await addItem(accessToken, product, 2);
 
     await prisma.product.update({
       where: { id: product.id },
       data: { active: false },
     });
 
-    const res = await cartRemoveItem(accessToken, product.id);
+    const res = await cartRemoveItem(accessToken, cart.items[0].id);
 
     expect(res.status).toBe(204);
     expect(await prisma.cartItem.count()).toBe(0);
