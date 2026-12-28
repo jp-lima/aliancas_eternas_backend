@@ -13,14 +13,14 @@ export async function addItem(req, res) {
 export async function updateItem(req, res) {
   const cart = await cartService.updateCartItem(
     req.user.id,
-    req.validatedParams.productId,
+    req.validatedParams.itemId,
     req.body.quantity,
   );
   res.json({ cart });
 }
 
 export async function removeItem(req, res) {
-  await cartService.removeCartItem(req.user.id, req.validatedParams.productId);
+  await cartService.removeCartItem(req.user.id, req.validatedParams.itemId);
   res.status(204).end();
 }
 

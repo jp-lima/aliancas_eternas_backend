@@ -16,7 +16,7 @@ const engravingTextSchema = z.string().max(14).nullable().optional();
 
 const checkoutItemSchema = z
   .object({
-    productId: z.uuid(),
+    cartItemId: z.uuid(),
     materialChoice: z.enum(['PRATA_925', 'PRATA_950']).optional(),
     engraving: z.boolean().default(false),
     engravingMale: engravingTextSchema,

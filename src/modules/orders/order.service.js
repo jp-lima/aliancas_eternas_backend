@@ -3,14 +3,18 @@ import { HttpError } from '../../lib/http-error.js';
 import { prisma } from '../../lib/prisma.js';
 import { ORDER_STATUSES } from './order.schemas.js';
 import { createPreference } from './mercado-pago.service.js';
+import {
+  selectionMatchesProductPair,
+  sortSizesForDisplay,
+} from '../../utils/product-selection.js';
 
 const RESERVED_STATUSES = new Set(['PEDIDO', 'PAGO', 'ENVIADO', 'ENTREGUE']);
 const RELEASED_STATUSES = new Set(['N_PAGO', 'CANCELADO', 'REEMBOLSADO']);
 const ORDER_STATUS_SET = new Set(ORDER_STATUSES);
 
-const orderItemsInclude = { items: true };
+const orderItemsInclude = { items: { include: { sizes: true } } };
 const adminOrderInclude = {
-  items: true,
+  items: { include: { sizes: true } },
   user: { select: { id: true, name: true, email: true } },
 };
 
@@ -34,11 +38,16 @@ function centsToDecimalString(cents) {
   return `${negative ? '-' : ''}${whole}.${fraction}`;
 }
 
-function aggregateQuantities(items) {
+function aggregateSizeQuantities(items) {
   const quantities = new Map();
 
   for (const item of items) {
-    quantities.set(item.productId, (quantities.get(item.productId) ?? 0) + item.quantity);
+    for (const size of item.sizes ?? []) {
+      quantities.set(
+        size.productSizeId,
+        (quantities.get(size.productSizeId) ?? 0) + item.quantity,
+      );
+    }
   }
 
   return quantities;
@@ -61,7 +70,7 @@ function parseDateEnd(value) {
 }
 
 export async function calculateShipping() {
-  return '20.00';
+  return '0.00';
 }
 
 export async function createCheckout(userId, input) {
@@ -72,7 +81,14 @@ export async function createCheckout(userId, input) {
     }),
     prisma.cart.findUnique({
       where: { userId },
-      include: { items: { include: { product: true } } },
+      include: {
+        items: {
+          include: {
+            product: true,
+            sizes: { include: { productSize: true } },
+          },
+        },
+      },
     }),
   ]);
 
@@ -85,19 +101,19 @@ export async function createCheckout(userId, input) {
   }
 
   const checkoutItems = input.items;
-  const requestedProductIds = checkoutItems.map((item) => item.productId);
-  const cartProductIds = new Set(cart.items.map((item) => item.productId));
+  const requestedCartItemIds = checkoutItems.map((item) => item.cartItemId);
+  const cartItemIds = new Set(cart.items.map((item) => item.id));
 
   if (
-    new Set(requestedProductIds).size !== requestedProductIds.length ||
-    requestedProductIds.length !== cart.items.length ||
-    requestedProductIds.some((productId) => !cartProductIds.has(productId))
+    new Set(requestedCartItemIds).size !== requestedCartItemIds.length ||
+    requestedCartItemIds.length !== cart.items.length ||
+    requestedCartItemIds.some((cartItemId) => !cartItemIds.has(cartItemId))
   ) {
     throw new HttpError(400, 'Itens do checkout não correspondem ao carrinho');
   }
 
-  const customizationByProduct = new Map(
-    checkoutItems.map((item) => [item.productId, item]),
+  const customizationByCartItem = new Map(
+    checkoutItems.map((item) => [item.cartItemId, item]),
   );
 
   const orderItemsData = cart.items.map((cartItem) => {
@@ -107,11 +123,21 @@ export async function createCheckout(userId, input) {
       throw new HttpError(409, 'Produto indisponível');
     }
 
-    if (product.stock < cartItem.quantity) {
+    const selectedSizes = sortSizesForDisplay(
+      (cartItem.sizes ?? [])
+        .map((link) => link.productSize)
+        .filter(Boolean),
+    );
+
+    if (!selectionMatchesProductPair(product.pair, selectedSizes)) {
+      throw new HttpError(409, 'Produto indisponível');
+    }
+
+    if (selectedSizes.some((size) => size.stock < cartItem.quantity)) {
       throw new HttpError(409, 'Estoque insuficiente');
     }
 
-    const customization = customizationByProduct.get(product.id);
+    const customization = customizationByCartItem.get(cartItem.id);
     const engraving = Boolean(customization.engraving);
 
     return {
@@ -123,6 +149,11 @@ export async function createCheckout(userId, input) {
       engraving,
       engravingMale: engraving ? (customization.engravingMale ?? null) : null,
       engravingFemale: engraving ? (customization.engravingFemale ?? null) : null,
+      sizes: selectedSizes.map((size) => ({
+        productSizeId: size.id,
+        type: size.type,
+        size: formatDecimal(size.size),
+      })),
     };
   });
 
@@ -163,28 +194,34 @@ export async function createCheckout(userId, input) {
 
   const order = await prisma.$transaction(async (tx) => {
     for (const item of orderItemsData) {
-      const reservation = await tx.product.updateMany({
-        where: {
-          id: item.productId,
-          active: true,
-          stock: { gte: item.quantity },
-        },
-        data: { stock: { decrement: item.quantity } },
+      const product = await tx.product.findUnique({
+        where: { id: item.productId },
+        select: { active: true },
       });
 
-      if (reservation.count !== 1) {
-        const product = await tx.product.findUnique({
-          where: { id: item.productId },
-          select: { active: true },
+      if (!product || !product.active) {
+        throw new HttpError(409, 'Produto indisponível');
+      }
+
+      for (const size of item.sizes) {
+        const reservation = await tx.productSize.updateMany({
+          where: {
+            id: size.productSizeId,
+            stock: { gte: item.quantity },
+          },
+          data: { stock: { decrement: item.quantity } },
         });
 
-        if (!product || !product.active) {
-          throw new HttpError(409, 'Produto indisponível');
+        if (reservation.count !== 1) {
+          throw new HttpError(409, 'Estoque insuficiente');
         }
-
-        throw new HttpError(409, 'Estoque insuficiente');
       }
     }
+
+    const itemsCreate = orderItemsData.map(({ sizes, ...item }) => ({
+      ...item,
+      sizes: { create: sizes },
+    }));
 
     const createdOrder = await tx.order.create({
       data: {
@@ -200,7 +237,7 @@ export async function createCheckout(userId, input) {
         zipCode: input.zipCode,
         complement: input.complement ?? null,
         mercadoPagoPreferenceId: preference.preferenceId,
-        items: { create: orderItemsData },
+        items: { create: itemsCreate },
       },
       include: orderItemsInclude,
     });
@@ -379,19 +416,19 @@ export async function changeOrderStatus(
       const fromReleased = isReleasedStatus(current.status);
       const toReleased = isReleasedStatus(toStatus);
 
-      const quantities = aggregateQuantities(current.items);
+      const quantities = aggregateSizeQuantities(current.items);
 
       if (fromReserved && toReleased) {
-        for (const [productId, quantity] of quantities) {
-          await tx.product.update({
-            where: { id: productId },
+        for (const [productSizeId, quantity] of quantities) {
+          await tx.productSize.update({
+            where: { id: productSizeId },
             data: { stock: { increment: quantity } },
           });
         }
       } else if (fromReleased && toReserved) {
-        for (const [productId, quantity] of quantities) {
-          await tx.product.update({
-            where: { id: productId },
+        for (const [productSizeId, quantity] of quantities) {
+          await tx.productSize.update({
+            where: { id: productSizeId },
             data: { stock: { decrement: quantity } },
           });
         }

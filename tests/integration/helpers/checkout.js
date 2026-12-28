@@ -53,6 +53,17 @@ export async function createOrderFixture({
           engraving: item.engraving ?? false,
           engravingMale: item.engravingMale ?? null,
           engravingFemale: item.engravingFemale ?? null,
+          ...(item.sizes?.length
+            ? {
+                sizes: {
+                  create: item.sizes.map((size) => ({
+                    productSizeId: size.productSizeId,
+                    type: size.type,
+                    size: size.size,
+                  })),
+                },
+              }
+            : {}),
         })),
       },
     },

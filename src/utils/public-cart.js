@@ -1,4 +1,8 @@
 import { productInclude, toCatalogProduct } from './public-product.js';
+import {
+  selectionMatchesProductPair,
+  sortSizesForDisplay,
+} from './product-selection.js';
 
 export const cartInclude = {
   items: {
@@ -6,6 +10,9 @@ export const cartInclude = {
     include: {
       product: {
         include: productInclude,
+      },
+      sizes: {
+        include: { productSize: true },
       },
     },
   },
@@ -26,6 +33,17 @@ function centsToDecimalString(cents) {
   return `${whole}.${fraction}`;
 }
 
+function serializeSelectedSizes(links = []) {
+  return sortSizesForDisplay(
+    links.map((link) => link.productSize).filter(Boolean),
+  ).map((size) => ({
+    id: size.id,
+    type: size.type,
+    size: formatDecimal(size.size),
+    stock: size.stock,
+  }));
+}
+
 export function toPublicCart(cart) {
   if (!cart) return {};
 
@@ -38,14 +56,26 @@ export function toPublicCart(cart) {
     totalCents += subtotalCents;
     totalItems += item.quantity;
 
+    const selectedSizeLinks = item.sizes ?? [];
+    const selectedSizes = selectedSizeLinks
+      .map((link) => link.productSize)
+      .filter(Boolean);
+    const available =
+      Boolean(item.product.active) &&
+      selectionMatchesProductPair(item.product.pair, selectedSizes) &&
+      selectedSizes.every((size) => size.stock >= item.quantity);
+
     return {
       id: item.id,
       productId: item.productId,
       quantity: item.quantity,
       unitPrice: centsToDecimalString(unitPriceCents),
       subtotal: centsToDecimalString(subtotalCents),
-      available: Boolean(item.product.active) && item.product.stock >= item.quantity,
+      available,
       createdAt: item.createdAt,
+      ...(Array.isArray(item.sizes)
+        ? { sizes: serializeSelectedSizes(selectedSizeLinks) }
+        : {}),
       product: toCatalogProduct(item.product),
     };
   });

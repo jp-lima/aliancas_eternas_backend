@@ -151,6 +151,24 @@ async function syncProductSizes(tx, productId, sizes) {
     .map((row) => row.id);
 
   if (idsToDelete.length > 0) {
+    const linkedOrderSizes = await tx.orderItemSize.count({
+      where: { productSizeId: { in: idsToDelete } },
+    });
+
+    if (linkedOrderSizes > 0) {
+      throw new HttpError(409, 'Medida vinculada a pedido não pode ser removida');
+    }
+
+    const cartLinks = await tx.cartItemSize.findMany({
+      where: { productSizeId: { in: idsToDelete } },
+      select: { cartItemId: true },
+    });
+    const cartItemIds = [...new Set(cartLinks.map((link) => link.cartItemId))];
+
+    if (cartItemIds.length > 0) {
+      await tx.cartItem.deleteMany({ where: { id: { in: cartItemIds } } });
+    }
+
     await tx.productSize.deleteMany({ where: { id: { in: idsToDelete } } });
   }
 }
@@ -407,6 +425,9 @@ export async function updateProduct(
     await deleteUploadedPaths(uploadedPaths);
     if (isUniqueConstraintError(err)) {
       throw new HttpError(409, "Medida já cadastrada");
+    }
+    if (err?.code === "P2003") {
+      throw new HttpError(409, "Medida vinculada a pedido não pode ser removida");
     }
     throw err;
   }

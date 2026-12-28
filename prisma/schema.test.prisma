@@ -85,7 +85,9 @@ model ProductSize {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product        Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  cartItemSizes  CartItemSize[]
+  orderItemSizes OrderItemSize[]
 
   @@unique([productId, type, size])
   @@index([productId])
@@ -125,12 +127,27 @@ model CartItem {
   quantity  Int
   createdAt DateTime @default(now()) @map("created_at")
 
-  cart    Cart    @relation(fields: [cartId], references: [id], onDelete: Cascade)
-  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  cart    Cart           @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sizes   CartItemSize[]
 
-  @@unique([cartId, productId])
+  @@index([cartId, productId])
   @@index([productId])
   @@map("cart_items")
+}
+
+model CartItemSize {
+  id            String   @id @default(uuid())
+  cartItemId    String   @map("cart_item_id")
+  productSizeId String   @map("product_size_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  cartItem    CartItem    @relation(fields: [cartItemId], references: [id], onDelete: Cascade)
+  productSize ProductSize @relation(fields: [productSizeId], references: [id], onDelete: Cascade)
+
+  @@unique([cartItemId, productSizeId])
+  @@index([productSizeId])
+  @@map("cart_item_sizes")
 }
 
 model Order {
@@ -172,10 +189,26 @@ model OrderItem {
   engravingMale   String? @map("engraving_male")
   engravingFemale String? @map("engraving_female")
 
-  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  order   Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product         @relation(fields: [productId], references: [id], onDelete: Restrict)
+  sizes   OrderItemSize[]
 
   @@index([orderId])
   @@index([productId])
   @@map("order_items")
+}
+
+model OrderItemSize {
+  id            String  @id @default(uuid())
+  orderItemId   String  @map("order_item_id")
+  productSizeId String  @map("product_size_id")
+  type          String
+  size          Decimal
+
+  orderItem   OrderItem   @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  productSize ProductSize @relation(fields: [productSizeId], references: [id], onDelete: Restrict)
+
+  @@unique([orderItemId, type])
+  @@index([productSizeId])
+  @@map("order_item_sizes")
 }

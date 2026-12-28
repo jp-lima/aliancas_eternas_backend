@@ -30,18 +30,21 @@ function toPreferenceItem(item) {
 
 export async function createPreference({ order, items, shippingPrice, payer }) {
   const preference = new Preference(getClient());
+  const shippingValue = Number(shippingPrice);
+  const preferenceItems = (items ?? []).map(toPreferenceItem);
+
+  if (shippingValue > 0) {
+    preferenceItems.push({
+      id: 'shipping',
+      title: 'Frete',
+      quantity: 1,
+      unit_price: shippingValue,
+      currency_id: 'BRL',
+    });
+  }
 
   const body = {
-    items: [
-      ...(items ?? []).map(toPreferenceItem),
-      {
-        id: 'shipping',
-        title: 'Frete',
-        quantity: 1,
-        unit_price: Number(shippingPrice),
-        currency_id: 'BRL',
-      },
-    ],
+    items: preferenceItems,
     payer: {
       email: payer?.email,
       name: payer?.name,

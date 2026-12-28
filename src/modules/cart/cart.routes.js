@@ -17,14 +17,14 @@ cartRouter.use(requireTrustedOrigin, requireAuth);
 cartRouter.get('/', controller.getCart);
 cartRouter.post('/items', requireJson, validateBody(addCartItemSchema), controller.addItem);
 cartRouter.patch(
-  '/items/:productId',
+  '/items/:itemId',
   validateParams(cartItemParamsSchema),
   requireJson,
   validateBody(updateCartItemSchema),
   controller.updateItem,
 );
 cartRouter.delete(
-  '/items/:productId',
+  '/items/:itemId',
   validateParams(cartItemParamsSchema),
   controller.removeItem,
 );

@@ -1,8 +1,19 @@
+import { sortSizesForDisplay } from './product-selection.js';
+
 function formatDecimal(value) {
   return typeof value?.toFixed === 'function' ? value.toFixed(2) : Number(value).toFixed(2);
 }
 
+function serializeSizes(sizes) {
+  return sortSizesForDisplay(sizes).map((size) => ({
+    type: size.type,
+    size: formatDecimal(size.size),
+  }));
+}
+
 function serializeOrderItem(item) {
+  const hasSizes = Array.isArray(item.sizes) && item.sizes.length > 0;
+
   return {
     id: item.id,
     productId: item.productId,
@@ -13,6 +24,7 @@ function serializeOrderItem(item) {
     engraving: Boolean(item.engraving),
     engravingMale: item.engravingMale ?? null,
     engravingFemale: item.engravingFemale ?? null,
+    ...(hasSizes ? { sizes: serializeSizes(item.sizes) } : {}),
   };
 }
 
