@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAuth } from '../../middlewares/auth.js';
+import { requireJson, requireJsonOrEmpty } from '../../middlewares/json.js';
 import { requireTrustedOrigin } from '../../middlewares/origin.js';
 import { authLimiter, refreshLimiter } from '../../middlewares/rate-limit.js';
 import { validateBody } from '../../middlewares/validate.js';
@@ -10,8 +11,20 @@ export const authRouter = Router();
 
 authRouter.use(requireTrustedOrigin);
 
-authRouter.post('/register', authLimiter, validateBody(registerSchema), controller.register);
-authRouter.post('/login', authLimiter, validateBody(loginSchema), controller.login);
-authRouter.post('/refresh', refreshLimiter, controller.refresh);
-authRouter.post('/logout', controller.logout);
+authRouter.post(
+  '/register',
+  authLimiter,
+  requireJson,
+  validateBody(registerSchema),
+  controller.register,
+);
+authRouter.post(
+  '/login',
+  authLimiter,
+  requireJson,
+  validateBody(loginSchema),
+  controller.login,
+);
+authRouter.post('/refresh', refreshLimiter, requireJsonOrEmpty, controller.refresh);
+authRouter.post('/logout', requireJsonOrEmpty, controller.logout);
 authRouter.get('/me', requireAuth, controller.me);
