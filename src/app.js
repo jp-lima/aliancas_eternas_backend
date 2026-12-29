@@ -3,6 +3,7 @@ import cors from 'cors';
 import express from 'express';
 import { ZodError } from 'zod';
 import { env } from './config/env.js';
+import { docsRouter } from './docs/docs.routes.js';
 import { prisma } from './lib/prisma.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { cartRouter } from './modules/cart/cart.routes.js';
@@ -39,6 +40,7 @@ app.use('/orders', orderRouter);
 app.use('/admin/orders', adminOrderRouter);
 app.use('/admin/products', adminProductRouter);
 app.use('/webhooks', webhookRouter);
+app.use('/docs', docsRouter);
 
 app.use((req, res) => {
   res.status(404).json({ error: 'Não encontrado' });
