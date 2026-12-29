@@ -29,6 +29,16 @@ export async function handleMercadoPagoWebhook(req, res) {
   const xRequestId = req.get('x-request-id');
   const dataId = req.query['data.id'] ?? req.body?.data?.id;
 
+  console.log('[webhook:mercado-pago] requisição recebida', {
+    at: new Date().toISOString(),
+    method: req.method,
+    url: req.originalUrl,
+    ip: req.ip,
+    query: req.query,
+    headers: req.headers,
+    body: req.body,
+  });
+
   const signatureValid = await validateWebhookSignature({
     xSignature,
     xRequestId,
@@ -36,6 +46,12 @@ export async function handleMercadoPagoWebhook(req, res) {
   });
 
   if (!signatureValid) {
+    console.log('[webhook:mercado-pago] assinatura inválida', {
+      at: new Date().toISOString(),
+      xSignature,
+      xRequestId,
+      dataId,
+    });
     return res.status(401).json({ error: 'Não autorizado' });
   }
 
