@@ -131,9 +131,12 @@ export function adminOrderStatusRequest(accessToken, orderId, body, options = {}
 }
 
 export function mercadoPagoWebhookRequest({ paymentId, body, headers, query = {} } = {}) {
+  const defaultQuery = paymentId === undefined
+    ? {}
+    : { 'data.id': paymentId, type: 'payment' };
+
   let req = request(app).post('/webhooks/mercado-pago').query({
-    'data.id': paymentId,
-    type: 'payment',
+    ...defaultQuery,
     ...query,
   });
 

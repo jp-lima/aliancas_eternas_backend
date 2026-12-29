@@ -104,6 +104,52 @@ describe('POST /webhooks/mercado-pago', () => {
     expect(await sizeStock(product)).toBe(10);
   });
 
+  test('WEBHOOK-IPN-001: IPN legado de payment é ignorado com 200 sem validar assinatura', async () => {
+    const { product, order } = await seedOrder();
+    mercadoPagoMock.validateWebhookSignature.mockReturnValue(false);
+
+    const res = await mercadoPagoWebhookRequest({
+      query: { id: 'mp-pay-ipn', topic: 'payment' },
+      body: { resource: 'mp-pay-ipn', topic: 'payment' },
+      headers: {
+        'x-signature': 'ts=1700000000,v1=assinatura-ipn',
+        'x-request-id': 'req-ipn',
+      },
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ received: true });
+    expect(mercadoPagoMock.validateWebhookSignature).not.toHaveBeenCalled();
+    expect(mercadoPagoMock.getPayment).not.toHaveBeenCalled();
+    const stored = await prisma.order.findUnique({ where: { id: order.id } });
+    expect(stored.status).toBe('PEDIDO');
+    expect(await sizeStock(product)).toBe(10);
+  });
+
+  test('WEBHOOK-IPN-002: IPN legado de merchant_order é ignorado com 200 sem validar assinatura', async () => {
+    const { order } = await seedOrder();
+    mercadoPagoMock.validateWebhookSignature.mockReturnValue(false);
+
+    const res = await mercadoPagoWebhookRequest({
+      query: { id: 'mp-order-ipn', topic: 'merchant_order' },
+      body: {
+        resource: 'https://api.mercadolibre.com/merchant_orders/mp-order-ipn',
+        topic: 'merchant_order',
+      },
+      headers: {
+        'x-signature': 'ts=1700000000,v1=assinatura-ipn',
+        'x-request-id': 'req-ipn',
+      },
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ received: true });
+    expect(mercadoPagoMock.validateWebhookSignature).not.toHaveBeenCalled();
+    expect(mercadoPagoMock.getPayment).not.toHaveBeenCalled();
+    const stored = await prisma.order.findUnique({ where: { id: order.id } });
+    expect(stored.status).toBe('PEDIDO');
+  });
+
   test('WEBHOOK-IGNORE-001: tipo diferente de payment retorna 200 sem efeito', async () => {
     const { order } = await seedOrder();
 

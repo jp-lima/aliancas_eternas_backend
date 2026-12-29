@@ -50,7 +50,6 @@ export async function createPreference({ order, items, shippingPrice, payer }) {
       name: payer?.name,
     },
     external_reference: order.id,
-    notification_url: `${env.BACKEND_PUBLIC_URL}/webhooks/mercado-pago`,
     back_urls: {
       success: `${env.FRONTEND_URL}/checkout/sucesso`,
       failure: `${env.FRONTEND_URL}/checkout/falha`,

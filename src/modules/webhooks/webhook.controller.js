@@ -28,6 +28,7 @@ export async function handleMercadoPagoWebhook(req, res) {
   const xSignature = req.get('x-signature');
   const xRequestId = req.get('x-request-id');
   const dataId = req.query['data.id'] ?? req.body?.data?.id;
+  const type = req.query.type ?? req.body?.type;
 
   console.log('[webhook:mercado-pago] requisição recebida', {
     at: new Date().toISOString(),
@@ -38,6 +39,17 @@ export async function handleMercadoPagoWebhook(req, res) {
     headers: req.headers,
     body: req.body,
   });
+
+  const legacyIpnTopic = req.query.topic ?? req.body?.topic;
+
+  if (!type && legacyIpnTopic) {
+    console.log('[webhook:mercado-pago] IPN legado ignorado', {
+      at: new Date().toISOString(),
+      topic: legacyIpnTopic,
+      id: req.query.id ?? req.body?.resource,
+    });
+    return res.status(200).json({ received: true });
+  }
 
   const signatureValid = await validateWebhookSignature({
     xSignature,
@@ -54,8 +66,6 @@ export async function handleMercadoPagoWebhook(req, res) {
     });
     return res.status(401).json({ error: 'Não autorizado' });
   }
-
-  const type = req.query.type ?? req.body?.type;
 
   if (type !== 'payment') {
     return res.status(200).json({ received: true });
